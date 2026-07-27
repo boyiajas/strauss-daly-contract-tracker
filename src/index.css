@@ -4,6 +4,16 @@
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-blue-50: #eefbfd;
+  --color-blue-100: #d6f3f8;
+  --color-blue-200: #afe6f0;
+  --color-blue-300: #81d5e5;
+  --color-blue-400: #5cc3d7;
+  --color-blue-500: #49b4ca;
+  --color-blue-600: #3fa9c1;
+  --color-blue-700: #338ca0;
+  --color-blue-800: #2c7080;
+  --color-blue-900: #295f6d;
 }
 
 @layer base {
