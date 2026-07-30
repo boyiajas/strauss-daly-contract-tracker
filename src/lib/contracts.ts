@@ -11,6 +11,7 @@ type ContractApi = {
     name: string;
     address?: string | null;
     contacts?: Array<{
+      title?: string | null;
       name: string;
       email?: string | null;
       phone?: string | null;
@@ -108,6 +109,7 @@ export const mapContractFromApi = (contract: ContractApi): Contract => {
         name: contract.client.name,
         address: contract.client.address ?? undefined,
         contacts: (contract.client.contacts ?? []).map((contact) => ({
+          title: contact.title ?? undefined,
           name: contact.name,
           email: contact.email ?? undefined,
           phone: contact.phone ?? undefined,

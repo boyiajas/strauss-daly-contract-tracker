@@ -1,5 +1,6 @@
 export type ContractStatus = 'Active' | 'Draft' | 'Expired' | 'Terminated' | 'Pending Approval';
 export type ContractSensitivity = 'Standard' | 'Confidential' | 'Restricted';
+export type TenderStatus = 'Planned' | 'Open' | 'Submitted' | 'Awarded' | 'Closed';
 
 export interface Client {
   id: string;
@@ -16,6 +17,7 @@ export interface ContractDocument {
 }
 
 export interface ClientContact {
+  title?: string;
   name: string;
   email?: string;
   phone?: string;
@@ -53,6 +55,20 @@ export interface Contract {
   documents?: ContractDocument[];
   fileName?: string;
   filePath?: string;
+}
+
+export interface Tender {
+  id: string;
+  name: string;
+  importantDate: string;
+  status: TenderStatus;
+  description?: string;
+  notificationEmail?: string;
+  notificationPhone?: string;
+  notificationEmails?: string[];
+  notificationPhones?: string[];
+  notificationDays?: number[];
+  lastModified: string;
 }
 
 export type UserRole = 'Admin' | 'Authoriser' | 'Manager' | 'Viewer';

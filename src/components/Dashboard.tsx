@@ -218,6 +218,10 @@ export function Dashboard() {
     navigate(`/contracts?filter=${filter}`);
   };
 
+  const openContractsByStatus = (status: Contract['status']) => {
+    navigate(`/contracts?status=${encodeURIComponent(status)}`);
+  };
+
   return (
     <div className="p-8 space-y-8 animate-in fade-in duration-500">
       {loadError && (
@@ -311,7 +315,12 @@ export function Dashboard() {
           <h3 className="font-bold text-slate-900 mb-6">Status Distribution</h3>
           <div className="space-y-6">
             {statusData.map((item) => (
-              <div key={item.name} className="space-y-2">
+              <button
+                key={item.name}
+                type="button"
+                onClick={() => openContractsByStatus(item.name as Contract['status'])}
+                className="block w-full space-y-2 rounded-xl p-2 text-left transition-colors hover:bg-slate-50 cursor-pointer"
+              >
                 <div className="flex justify-between text-sm">
                   <span className="text-slate-600 font-medium">{item.name}</span>
                   <span className="text-slate-900 font-bold">{item.count}</span>
@@ -322,7 +331,7 @@ export function Dashboard() {
                     style={{ width: `${(item.count / statusTotal) * 100}%`, backgroundColor: item.color }}
                   ></div>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         </div>

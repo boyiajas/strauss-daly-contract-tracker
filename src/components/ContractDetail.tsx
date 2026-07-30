@@ -199,7 +199,7 @@ export function ContractDetail() {
               </span>
             </div>
             <div>
-              <h2 className="text-3xl font-bold text-slate-900">{contract.title}</h2>
+              <h2 className="text-3xl font-bold uppercase text-slate-900">{contract.title}</h2>
               <p className="mt-1 text-sm text-slate-500">
                 Review the agreement, key dates, and notification setup before making changes.
               </p>
@@ -403,6 +403,9 @@ export function ContractDetail() {
                   <div className="mt-4 grid gap-3">
                     {contract.client.contacts.map((contact, index) => (
                       <div key={`${contact.name}-${contact.email ?? ''}-${index}`} className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+                        {contact.title?.trim() && (
+                          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">{contact.title}</p>
+                        )}
                         <p className="text-sm font-bold text-slate-900">{contact.name || `Contact ${index + 1}`}</p>
                         <div className="mt-3 grid gap-3 md:grid-cols-2">
                           <div className="flex items-start gap-2">

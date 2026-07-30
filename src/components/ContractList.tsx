@@ -97,6 +97,12 @@ export function ContractList() {
   }, [searchParams]);
 
   const dashboardFilter = searchParams.get('filter');
+  const dashboardStatus = searchParams.get('status') ?? '';
+
+  useEffect(() => {
+    setStatusFilter(dashboardStatus);
+  }, [dashboardStatus]);
+
   const dashboardFilterLabel = useMemo(() => {
     switch (dashboardFilter) {
       case 'all':
@@ -111,6 +117,8 @@ export function ContractList() {
         return null;
     }
   }, [dashboardFilter]);
+
+  const dashboardStatusLabel = dashboardStatus ? `${dashboardStatus} Contracts` : null;
 
   const departmentOptions = useMemo(
     () => Array.from(new Set(contracts.map((contract) => contract.departmentName).filter(Boolean))).sort(),
@@ -531,13 +539,13 @@ export function ContractList() {
     : loadError
       ? loadError
       : filteredContracts.length === 0
-        ? searchQuery
-          ? 'No contracts match your search.'
+        ? searchQuery || statusFilter || departmentFilter || categoryFilter || durationFilter || dashboardFilterLabel || dashboardStatusLabel
+          ? 'No contracts match your current search or filters.'
           : 'No contracts yet. Create one to get started.'
         : null;
 
   const hasActiveFilters = Boolean(
-    statusFilter || departmentFilter || categoryFilter || durationFilter || dashboardFilterLabel
+    statusFilter || departmentFilter || categoryFilter || durationFilter || dashboardFilterLabel || dashboardStatusLabel
   );
 
   return (
@@ -546,7 +554,9 @@ export function ContractList() {
         <div>
           <h2 className="text-2xl font-bold text-slate-900">Contracts Repository</h2>
           <p className="text-slate-500 text-sm">
-            {dashboardFilterLabel
+            {dashboardStatusLabel
+              ? `Showing ${dashboardStatusLabel.toLowerCase()} from the dashboard status distribution.`
+              : dashboardFilterLabel
               ? `Showing ${dashboardFilterLabel.toLowerCase()} from the dashboard summary.`
               : 'Manage and track all organizational legal documents.'}
           </p>
@@ -600,7 +610,14 @@ export function ContractList() {
                 <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Status</label>
                 <select
                   value={statusFilter}
-                  onChange={(event) => setStatusFilter(event.target.value)}
+                  onChange={(event) => {
+                    setStatusFilter(event.target.value);
+                    if (dashboardStatus) {
+                      const nextParams = new URLSearchParams(searchParams);
+                      nextParams.delete('status');
+                      setSearchParams(nextParams);
+                    }
+                  }}
                   className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-600/20 outline-none"
                 >
                   <option value="">All statuses</option>
@@ -666,6 +683,11 @@ export function ContractList() {
                   setDepartmentFilter('');
                   setCategoryFilter('');
                   setDurationFilter('');
+                  if (dashboardStatus) {
+                    const nextParams = new URLSearchParams(searchParams);
+                    nextParams.delete('status');
+                    setSearchParams(nextParams);
+                  }
                 }}
                 className="text-xs font-bold text-blue-600 hover:text-blue-700 disabled:opacity-50"
                 disabled={!statusFilter && !departmentFilter && !categoryFilter && !durationFilter}
@@ -684,6 +706,23 @@ export function ContractList() {
               onClick={() => {
                 const nextParams = new URLSearchParams(searchParams);
                 nextParams.delete('filter');
+                setSearchParams(nextParams);
+              }}
+              className="text-xs font-bold text-blue-600 hover:text-blue-700"
+            >
+              Clear filter
+            </button>
+          </div>
+        )}
+        {!dashboardFilterLabel && dashboardStatusLabel && (
+          <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-blue-50/60 flex items-center justify-between gap-3">
+            <p className="text-sm font-semibold text-blue-900">
+              Filter: {dashboardStatusLabel}
+            </p>
+            <button
+              onClick={() => {
+                const nextParams = new URLSearchParams(searchParams);
+                nextParams.delete('status');
                 setSearchParams(nextParams);
               }}
               className="text-xs font-bold text-blue-600 hover:text-blue-700"
@@ -736,7 +775,7 @@ export function ContractList() {
             <thead>
               <tr className="bg-slate-50/50 border-b border-slate-200">
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Contract Details</th>
-                <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Client</th>
+                <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Client / Supplies</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Duration</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Value</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Status</th>
@@ -770,7 +809,7 @@ export function ContractList() {
                           <FileText size={20} />
                         </div>
                         <div>
-                          <p className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition-colors">
+                          <p className="text-sm font-bold uppercase text-slate-900 group-hover:text-blue-600 transition-colors">
                             {contract.title}
                           </p>
                           <div className="flex items-center gap-2 mt-1">

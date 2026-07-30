@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Building2, Edit2, ExternalLink, MoreVertical, Plus, Search, Trash2, X } from 'lucide-react';
+import { Building2, Download, Edit2, ExternalLink, Filter, MoreVertical, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { createClient, deleteClient, fetchClients, updateClient } from '../lib/clients';
 import { fetchContracts } from '../lib/contracts';
 import { useToast } from '../App';
 import { Client, Contract } from '../types';
+import { exportWorkbook, parseWorkbookCell, readWorkbookRows } from '../lib/excel';
 import { formatCurrency } from '../lib/utils';
 
 type ClientModalState = {
@@ -22,15 +23,20 @@ type ClientSummary = {
   latestReviewDate?: string;
 };
 
+type ClientManagementProps = {
+  mode?: 'clients' | 'supplies';
+};
+
 const getLatestDate = (current?: string, incoming?: string) => {
   if (!incoming) return current;
   if (!current) return incoming;
   return incoming > current ? incoming : current;
 };
 
-export function ClientManagement() {
+export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -41,6 +47,19 @@ export function ClientManagement() {
   const [isSavingClient, setIsSavingClient] = useState(false);
   const [deletingClientId, setDeletingClientId] = useState<string | null>(null);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [contractLinkFilter, setContractLinkFilter] = useState('');
+  const [activeContractFilter, setActiveContractFilter] = useState('');
+  const [reviewDateFilter, setReviewDateFilter] = useState('');
+
+  const isSuppliesMode = mode === 'supplies';
+  const pageTitle = isSuppliesMode ? 'Supplies' : 'Clients';
+  const singularLabel = isSuppliesMode ? 'Supply' : 'Client';
+  const pageDescription = isSuppliesMode
+    ? 'Manage supply records and review the contracts linked to each supply.'
+    : 'Manage client records and review the contracts linked to each client.';
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -50,7 +69,7 @@ export function ClientManagement() {
       setContracts(contractData);
       setLoadError(null);
     } catch {
-      setLoadError('Unable to load clients.');
+      setLoadError(`Unable to load ${pageTitle.toLowerCase()}.`);
     } finally {
       setIsLoading(false);
     }
@@ -84,18 +103,153 @@ export function ClientManagement() {
 
   const filteredClients = useMemo(() => {
     const normalized = searchQuery.trim().toLowerCase();
-    if (!normalized) return clientSummaries;
-    return clientSummaries.filter((client) => client.name.toLowerCase().includes(normalized));
-  }, [clientSummaries, searchQuery]);
+    return clientSummaries.filter((client) => {
+      const matchesSearch = !normalized || client.name.toLowerCase().includes(normalized);
+      const matchesContractLink =
+        !contractLinkFilter ||
+        (contractLinkFilter === 'with-contracts' ? client.contractCount > 0 : client.contractCount === 0);
+      const matchesActiveContracts =
+        !activeContractFilter ||
+        (activeContractFilter === 'has-active' ? client.activeCount > 0 : client.activeCount === 0);
+      const matchesReviewDate =
+        !reviewDateFilter ||
+        (reviewDateFilter === 'has-review-date'
+          ? Boolean(client.latestReviewDate)
+          : !client.latestReviewDate);
+
+      return matchesSearch && matchesContractLink && matchesActiveContracts && matchesReviewDate;
+    });
+  }, [activeContractFilter, clientSummaries, contractLinkFilter, reviewDateFilter, searchQuery]);
+
+  const clientsById = useMemo(
+    () => new Map(clients.map((client) => [client.id, client])),
+    [clients]
+  );
+
+  const normalizeClientKey = (value: string) => value.trim().toLowerCase();
+
+  const handleExport = async () => {
+    if (filteredClients.length === 0) {
+      showToast('There are no client rows to export.', 'error');
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      const rows = filteredClients.map((client) => {
+        const fullClient = clientsById.get(client.id);
+        return {
+          [`${singularLabel} ID`]: client.id,
+          [`${singularLabel} Name`]: client.name,
+          Address: fullClient?.address ?? '',
+          'Contract Count': client.contractCount,
+          'Active Contracts': client.activeCount,
+          'Total Value': Number(client.totalValue) || 0,
+          'Latest Review Date': client.latestReviewDate ?? '',
+        };
+      });
+
+      const today = new Date().toISOString().slice(0, 10);
+      await exportWorkbook({
+        filename: `${pageTitle.toLowerCase().replace(/\s+/g, '-')}-${today}.xlsx`,
+        sheetName: pageTitle,
+        rows,
+        columnWidths: [12, 32, 38, 16, 18, 16, 18],
+        columnFormats: {
+          'Total Value': '"R" #,##0.00',
+        },
+      });
+
+      showToast(`${pageTitle} exported to Excel.`, 'success');
+    } catch {
+      showToast(`Unable to export ${pageTitle.toLowerCase()} right now.`, 'error');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleImportClick = () => {
+    if (isImporting || isExporting) return;
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setIsImporting(true);
+    try {
+      const rows = await readWorkbookRows(file);
+      if (rows.length === 0) {
+        showToast('The selected workbook is empty.', 'error');
+        return;
+      }
+
+      const clientsByKey = new Map(clients.map((client) => [normalizeClientKey(client.name), client]));
+      const clientsByImportId = new Map(clients.map((client) => [client.id, client]));
+      let createdCount = 0;
+      let updatedCount = 0;
+      let skippedCount = 0;
+
+      for (const row of rows) {
+        const clientId = parseWorkbookCell(row['Client ID'] || row['Supply ID']);
+        const clientName = parseWorkbookCell(row['Client Name'] || row['Supply Name'] || row['Client'] || row['Supply']);
+        const address = parseWorkbookCell(row['Address']);
+
+        const existingClient =
+          (clientId ? clientsByImportId.get(clientId) : undefined) ??
+          (clientName ? clientsByKey.get(normalizeClientKey(clientName)) : undefined);
+
+        if (!clientName && !existingClient) {
+          skippedCount += 1;
+          continue;
+        }
+
+        if (existingClient) {
+          const updatedClient = await updateClient(existingClient.id, {
+            ...existingClient,
+            name: clientName || existingClient.name,
+            address: address || existingClient.address || '',
+          });
+          clientsByImportId.set(updatedClient.id, updatedClient);
+          clientsByKey.set(normalizeClientKey(updatedClient.name), updatedClient);
+          updatedCount += 1;
+        } else if (clientName) {
+          const createdClient = await createClient({
+            name: clientName,
+            address,
+            contacts: [],
+          });
+          clientsByImportId.set(createdClient.id, createdClient);
+          clientsByKey.set(normalizeClientKey(createdClient.name), createdClient);
+          createdCount += 1;
+        }
+      }
+
+      await loadData();
+      showToast(
+        `${singularLabel} import completed. Created ${createdCount}, updated ${updatedCount}, skipped ${skippedCount}.`,
+        'success'
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : `Unable to import ${pageTitle.toLowerCase()}.`, 'error');
+    } finally {
+      setIsImporting(false);
+      event.target.value = '';
+    }
+  };
 
   const tableMessage = isLoading
     ? 'Loading clients...'
     : loadError
       ? loadError
       : filteredClients.length === 0
-        ? searchQuery
-          ? 'No clients match your search.'
-          : 'No clients available yet.'
+        ? searchQuery || contractLinkFilter || activeContractFilter || reviewDateFilter
+          ? `No ${pageTitle.toLowerCase()} match your current search or filters.`
+          : `No ${pageTitle.toLowerCase()} available yet.`
         : null;
 
   const openCreateModal = () => {
@@ -126,16 +280,16 @@ export function ClientManagement() {
           name,
           address: clientForm.address ?? '',
         });
-        showToast('Client updated successfully.', 'success');
+        showToast(`${singularLabel} updated successfully.`, 'success');
       } else {
         await createClient({ name, address: clientForm.address ?? '', contacts: [] });
-        showToast('Client created successfully.', 'success');
+        showToast(`${singularLabel} created successfully.`, 'success');
       }
       setModalState(null);
       setClientForm({ name: '', address: '' });
       await loadData();
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Unable to save client.', 'error');
+      showToast(error instanceof Error ? error.message : `Unable to save ${singularLabel.toLowerCase()}.`, 'error');
     } finally {
       setIsSavingClient(false);
     }
@@ -143,7 +297,7 @@ export function ClientManagement() {
 
   const handleDeleteClient = async (client: ClientSummary) => {
     if (client.contractCount > 0) {
-      showToast('This client cannot be deleted while contracts are still linked to it.', 'error');
+      showToast(`This ${singularLabel.toLowerCase()} cannot be deleted while contracts are still linked to it.`, 'error');
       return;
     }
 
@@ -151,9 +305,9 @@ export function ClientManagement() {
     try {
       await deleteClient(client.id);
       setClients((prev) => prev.filter((item) => item.id !== client.id));
-      showToast('Client deleted successfully.', 'success');
+      showToast(`${singularLabel} deleted successfully.`, 'success');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Unable to delete client.', 'error');
+      showToast(error instanceof Error ? error.message : `Unable to delete ${singularLabel.toLowerCase()}.`, 'error');
     } finally {
       setDeletingClientId(null);
       setActiveMenu(null);
@@ -164,19 +318,110 @@ export function ClientManagement() {
     <div className="p-4 sm:p-8 space-y-6 animate-in slide-in-from-bottom-4 duration-500">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">Clients</h2>
-          <p className="text-slate-500 text-sm">Manage client records and review the contracts linked to each client.</p>
+          <h2 className="text-2xl font-bold text-slate-900">{pageTitle}</h2>
+          <p className="text-slate-500 text-sm">{pageDescription}</p>
         </div>
-        <button
-          onClick={openCreateModal}
-          className="flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 rounded-lg text-sm font-semibold text-white hover:bg-blue-700 transition-all shadow-lg shadow-blue-600/20"
-        >
-          <Plus size={16} />
-          New Client
-        </button>
+        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.xls"
+            className="hidden"
+            onChange={(event) => void handleImportFile(event)}
+          />
+          <button
+            onClick={openCreateModal}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 rounded-lg text-sm font-semibold text-white hover:bg-blue-700 transition-all shadow-lg shadow-blue-600/20"
+          >
+            <Plus size={16} />
+            {`New ${singularLabel}`}
+          </button>
+          <button
+            onClick={handleImportClick}
+            disabled={isImporting || isExporting}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50"
+          >
+            <Upload size={16} />
+            {isImporting ? 'Importing...' : 'Import'}
+          </button>
+          <button
+            onClick={() => setIsFilterOpen((prev) => !prev)}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+          >
+            <Filter size={16} />
+            {isFilterOpen ? 'Hide Filters' : 'Filters'}
+          </button>
+          <button
+            onClick={() => void handleExport()}
+            disabled={isImporting || isExporting}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50"
+          >
+            <Download size={16} />
+            {isExporting ? 'Exporting...' : 'Export'}
+          </button>
+        </div>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        {isFilterOpen && (
+          <div className="px-4 sm:px-6 py-4 border-b border-slate-100 bg-slate-50/60">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Contract Linkage</label>
+                <select
+                  value={contractLinkFilter}
+                  onChange={(event) => setContractLinkFilter(event.target.value)}
+                  className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-600/20 outline-none"
+                >
+                  <option value="">{`All ${pageTitle.toLowerCase()}`}</option>
+                  <option value="with-contracts">With contracts</option>
+                  <option value="without-contracts">Without contracts</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Active Contracts</label>
+                <select
+                  value={activeContractFilter}
+                  onChange={(event) => setActiveContractFilter(event.target.value)}
+                  className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-600/20 outline-none"
+                >
+                  <option value="">All clients</option>
+                  <option value="has-active">Has active contracts</option>
+                  <option value="no-active">No active contracts</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Review Date</label>
+                <select
+                  value={reviewDateFilter}
+                  onChange={(event) => setReviewDateFilter(event.target.value)}
+                  className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-600/20 outline-none"
+                >
+                  <option value="">All clients</option>
+                  <option value="has-review-date">Has review date</option>
+                  <option value="missing-review-date">Missing review date</option>
+                </select>
+              </div>
+            </div>
+            <div className="mt-4 flex items-center justify-between gap-3">
+              <p className="text-xs text-slate-500">
+                {`Filter ${pageTitle.toLowerCase()} by contract linkage, active contract presence, and latest review date availability.`}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setContractLinkFilter('');
+                  setActiveContractFilter('');
+                  setReviewDateFilter('');
+                }}
+                disabled={!contractLinkFilter && !activeContractFilter && !reviewDateFilter}
+                className="text-xs font-bold text-blue-600 hover:text-blue-700 disabled:opacity-50"
+              >
+                Clear filters
+              </button>
+            </div>
+          </div>
+        )}
         <div className="p-4 border-b border-slate-100">
           <div className="relative max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
@@ -194,7 +439,7 @@ export function ClientManagement() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/50 border-b border-slate-200">
-                <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Client</th>
+                <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">{singularLabel}</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Contracts</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Active</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Total Value</th>
@@ -255,7 +500,7 @@ export function ClientManagement() {
                               }}
                               className="w-full flex items-center gap-3 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50 transition-colors text-left"
                             >
-                              <Edit2 size={16} /> Edit Client
+                              <Edit2 size={16} /> {`Edit ${singularLabel}`}
                             </button>
                             <div className="h-px bg-slate-100 my-1" />
                             <button
@@ -283,7 +528,7 @@ export function ClientManagement() {
               <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl">
                 <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <h3 className="text-lg font-bold text-slate-900">
-                {modalState.mode === 'edit' ? 'Edit Client' : 'New Client'}
+                {modalState.mode === 'edit' ? `Edit ${singularLabel}` : `New ${singularLabel}`}
               </h3>
                   <button
                     type="button"
@@ -295,13 +540,13 @@ export function ClientManagement() {
                 </div>
                 <div className="space-y-4 px-6 py-5">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Client Name</label>
+                    <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">{`${singularLabel} Name`}</label>
                     <input
                       type="text"
                       value={clientForm.name ?? ''}
                       onChange={(event) => setClientForm((prev) => ({ ...prev, name: event.target.value }))}
                       className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all"
-                      placeholder="e.g. Acme Corp"
+                      placeholder={isSuppliesMode ? 'e.g. Core IT Supply' : 'e.g. Acme Corp'}
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -315,7 +560,7 @@ export function ClientManagement() {
                     />
                   </div>
                   <div className="rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3 text-sm text-blue-700">
-                    Contact people are managed in the `Address Book` module. When this client is linked to a contract, its address-book contacts are linked automatically.
+                    {`Contact people are managed in the Address Book module. When this ${singularLabel.toLowerCase()} is linked to a contract, its address-book contacts are linked automatically.`}
                   </div>
                 </div>
                 <div className="flex justify-end gap-3 border-t border-slate-100 px-6 py-4">
@@ -332,7 +577,7 @@ export function ClientManagement() {
                     disabled={isSavingClient}
                     className="px-4 py-2 rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                   >
-                    {isSavingClient ? 'Saving...' : modalState.mode === 'edit' ? 'Save Changes' : 'Create Client'}
+                    {isSavingClient ? 'Saving...' : modalState.mode === 'edit' ? 'Save Changes' : `Create ${singularLabel}`}
                   </button>
                 </div>
               </div>

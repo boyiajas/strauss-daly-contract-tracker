@@ -7,6 +7,7 @@ use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\NotificationLogController;
 use App\Http\Controllers\NotificationSettingController;
 use App\Http\Controllers\SystemSettingController;
+use App\Http\Controllers\TenderController;
 use App\Http\Controllers\UserController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -25,6 +26,11 @@ Route::get('/contracts/{contract}/document', [ContractController::class, 'docume
 Route::patch('/contracts/{contract}', [ContractController::class, 'update']);
 Route::post('/contracts/{contract}/approve', [ContractController::class, 'approve']);
 Route::delete('/contracts/{contract}', [ContractController::class, 'destroy']);
+
+Route::get('/tenders', [TenderController::class, 'index']);
+Route::post('/tenders', [TenderController::class, 'store']);
+Route::patch('/tenders/{tender}', [TenderController::class, 'update']);
+Route::delete('/tenders/{tender}', [TenderController::class, 'destroy']);
 
 Route::get('/clients', [ClientController::class, 'index']);
 Route::post('/clients', [ClientController::class, 'store']);

@@ -6,6 +6,7 @@ type ClientApi = {
   name: string;
   address?: string | null;
   contacts?: Array<{
+    title?: string | null;
     name: string;
     email?: string | null;
     phone?: string | null;
@@ -19,6 +20,7 @@ const mapClientFromApi = (client: ClientApi): Client => ({
   name: client.name,
   address: client.address ?? undefined,
   contacts: (client.contacts ?? []).map((contact) => ({
+    title: contact.title ?? undefined,
     name: contact.name,
     email: contact.email ?? undefined,
     phone: contact.phone ?? undefined,

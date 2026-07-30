@@ -4,6 +4,7 @@ use App\Models\AuditLog;
 use App\Models\Contract;
 use App\Models\NotificationLog;
 use App\Models\NotificationSetting;
+use App\Models\Tender;
 use Carbon\Carbon;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Arr;
@@ -134,3 +135,117 @@ Artisan::command('contracts:send-notifications', function () {
 })->purpose('Send contract expiration notifications');
 
 Schedule::command('contracts:send-notifications')->dailyAt('08:00');
+
+Artisan::command('tenders:send-notifications', function () {
+    $today = Carbon::today();
+    $settings = NotificationSetting::query()->with('recipients')->first();
+    $channels = [
+        'Email' => $settings?->channel_email ?? true,
+        'SMS' => $settings?->channel_sms ?? true,
+        'WhatsApp' => $settings?->channel_whatsapp ?? true,
+    ];
+    $recipientsByChannel = collect($settings?->recipients ?? [])
+        ->where('is_active', true)
+        ->groupBy('channel')
+        ->map(fn ($group) => $group->pluck('recipient')->filter()->values()->all())
+        ->all();
+
+    $tenders = Tender::query()
+        ->whereDate('important_date', '>=', $today)
+        ->whereNotIn('status', ['Awarded', 'Closed'])
+        ->get();
+
+    $sentCount = 0;
+
+    foreach ($tenders as $tender) {
+        $importantDate = Carbon::parse($tender->important_date)->startOfDay();
+        $daysUntil = $today->diffInDays($importantDate, false);
+        $tenderNotificationEmails = collect(Arr::wrap($tender->notification_emails))
+            ->map(fn ($recipient) => is_string($recipient) ? trim($recipient) : '')
+            ->filter()
+            ->values()
+            ->all();
+        $tenderNotificationPhones = collect(Arr::wrap($tender->notification_phones))
+            ->map(fn ($recipient) => is_string($recipient) ? trim($recipient) : '')
+            ->filter()
+            ->values()
+            ->all();
+
+        if ($daysUntil < 0) {
+            continue;
+        }
+
+        $notificationDays = $tender->notification_days ?: [30, 14, 7];
+        if (!in_array($daysUntil, $notificationDays, true)) {
+            continue;
+        }
+
+        foreach ($channels as $type => $enabled) {
+            if (!$enabled) {
+                continue;
+            }
+
+            $channelRecipients = $recipientsByChannel[$type] ?? [];
+            if ($type === 'Email' && $settings?->primary_email) {
+                $channelRecipients[] = $settings->primary_email;
+            }
+            if (in_array($type, ['SMS', 'WhatsApp'], true) && $settings?->primary_phone) {
+                $channelRecipients[] = $settings->primary_phone;
+            }
+            if ($type === 'Email') {
+                $channelRecipients = array_merge($channelRecipients, $tenderNotificationEmails);
+            }
+            if (in_array($type, ['SMS', 'WhatsApp'], true)) {
+                $channelRecipients = array_merge($channelRecipients, $tenderNotificationPhones);
+            }
+            if ($type === 'Email' && $tender->notification_email && count($tenderNotificationEmails) === 0) {
+                $channelRecipients[] = $tender->notification_email;
+            }
+            if (in_array($type, ['SMS', 'WhatsApp'], true) && $tender->notification_phone && count($tenderNotificationPhones) === 0) {
+                $channelRecipients[] = $tender->notification_phone;
+            }
+
+            $channelRecipients = array_values(array_unique(array_filter($channelRecipients)));
+            if (count($channelRecipients) === 0) {
+                continue;
+            }
+
+            $subject = sprintf('Tender important date in %d days: %s', $daysUntil, $tender->name);
+
+            foreach ($channelRecipients as $recipient) {
+                $exists = NotificationLog::query()
+                    ->where('trigger_day', $daysUntil)
+                    ->where('type', $type)
+                    ->where('recipient', $recipient)
+                    ->where('subject', $subject)
+                    ->exists();
+
+                if ($exists) {
+                    continue;
+                }
+
+                NotificationLog::create([
+                    'recipient' => $recipient,
+                    'type' => $type,
+                    'status' => 'Sent',
+                    'subject' => $subject,
+                    'trigger_day' => $daysUntil,
+                ]);
+
+                AuditLog::record([
+                    'user' => 'System',
+                    'action' => 'Sent Tender Notification',
+                    'module' => 'System',
+                    'details' => sprintf('%s notification sent for tender "%s" to %s (%d days)', $type, $tender->name, $recipient, $daysUntil),
+                    'status' => 'Success',
+                ]);
+
+                $sentCount++;
+            }
+        }
+    }
+
+    $this->info("Tender notifications sent: {$sentCount}");
+})->purpose('Send tender important date notifications');
+
+Schedule::command('tenders:send-notifications')->dailyAt('08:15');

@@ -23,6 +23,7 @@ import { createContract, fetchContract, updateContract } from '../lib/contracts'
 import { fetchClients, updateClient } from '../lib/clients';
 import { fetchDepartments } from '../lib/departments';
 import { fetchUsers } from '../lib/users';
+import { getCurrentSessionUser } from '../lib/auth';
 import {
   categoryOptions,
   contractTypeOptions,
@@ -82,7 +83,7 @@ export function NewContract() {
   const [isAddingDeadline, setIsAddingDeadline] = useState(false);
   const [isClientDetailsOpen, setIsClientDetailsOpen] = useState(false);
   const [isSavingClientDetails, setIsSavingClientDetails] = useState(false);
-  const [clientContactsForm, setClientContactsForm] = useState<Array<{ name: string; email: string; phone: string }>>([]);
+  const [clientContactsForm, setClientContactsForm] = useState<Array<{ title: string; name: string; email: string; phone: string }>>([]);
   const [newContract, setNewContract] = useState<Partial<Contract>>({
     title: '',
     partyName: '',
@@ -103,6 +104,7 @@ export function NewContract() {
     notificationPhones: [''],
   });
   const selectedClient = clients.find((client) => client.id === newContract.clientId);
+  const currentSessionUser = getCurrentSessionUser();
 
   const alertDeadlineOptions = Array.from(
     new Set([...(newContract.notificationDays ?? []), ...defaultAlertDays])
@@ -219,11 +221,12 @@ export function NewContract() {
     setClientContactsForm(
       (selectedClient.contacts ?? []).length > 0
         ? (selectedClient.contacts ?? []).map((contact) => ({
+            title: contact.title ?? '',
             name: contact.name ?? '',
             email: contact.email ?? '',
             phone: contact.phone ?? '',
           }))
-        : [{ name: '', email: '', phone: '' }]
+        : [{ title: '', name: '', email: '', phone: '' }]
     );
   }, [selectedClient]);
 
@@ -386,6 +389,42 @@ export function NewContract() {
     });
   };
 
+  const handleAddCurrentUserNotificationEmail = () => {
+    const currentUserEmail = currentSessionUser?.email?.trim();
+
+    if (!currentUserEmail) {
+      showToast('The current user does not have an email address available to add.', 'error');
+      return;
+    }
+
+    setNewContract((prev) => {
+      const current = [...ensureContactInputs(prev.notificationEmails, prev.notificationEmail)];
+      const normalizedCurrent = current.map((item) => item.trim().toLowerCase()).filter(Boolean);
+
+      if (normalizedCurrent.includes(currentUserEmail.toLowerCase())) {
+        showToast('Your email is already included in the notification list.', 'error');
+        return prev;
+      }
+
+      const hasBlankSlot = current.some((item) => item.trim().length === 0);
+      const notificationEmails = hasBlankSlot
+        ? current.map((item, index) =>
+            item.trim().length === 0 && !normalizedCurrent.includes(currentUserEmail.toLowerCase()) && index === current.findIndex((value) => value.trim().length === 0)
+              ? currentUserEmail
+              : item
+          )
+        : [...current, currentUserEmail];
+
+      showToast('Your email was added to the contract notifications.', 'success');
+
+      return {
+        ...prev,
+        notificationEmails,
+        notificationEmail: notificationEmails.find((item) => item.trim()) || undefined,
+      };
+    });
+  };
+
   const handleNotificationPhoneChange = (index: number, value: string) => {
     setNewContract((prev) => {
       const notificationPhones = [...ensureContactInputs(prev.notificationPhones, prev.notificationPhone)];
@@ -420,7 +459,7 @@ export function NewContract() {
 
   const handleClientContactFieldChange = (
     index: number,
-    field: 'name' | 'email' | 'phone',
+    field: 'title' | 'name' | 'email' | 'phone',
     value: string
   ) => {
     setClientContactsForm((prev) =>
@@ -431,13 +470,13 @@ export function NewContract() {
   };
 
   const handleAddClientContact = () => {
-    setClientContactsForm((prev) => [...prev, { name: '', email: '', phone: '' }]);
+    setClientContactsForm((prev) => [...prev, { title: '', name: '', email: '', phone: '' }]);
   };
 
   const handleRemoveClientContact = (index: number) => {
     setClientContactsForm((prev) => {
       const next = prev.filter((_, contactIndex) => contactIndex !== index);
-      return next.length > 0 ? next : [{ name: '', email: '', phone: '' }];
+      return next.length > 0 ? next : [{ title: '', name: '', email: '', phone: '' }];
     });
   };
 
@@ -446,11 +485,12 @@ export function NewContract() {
 
     const normalizedContacts = clientContactsForm
       .map((contact) => ({
+        title: contact.title.trim() || undefined,
         name: contact.name.trim(),
         email: contact.email.trim() || undefined,
         phone: contact.phone.trim() || undefined,
       }))
-      .filter((contact) => contact.name || contact.email || contact.phone);
+      .filter((contact) => contact.title || contact.name || contact.email || contact.phone);
 
     const hasInvalidUnnamedContact = normalizedContacts.some(
       (contact) => (!contact.name || contact.name.length === 0) && (contact.email || contact.phone)
@@ -840,7 +880,7 @@ export function NewContract() {
               <div className="p-2 bg-blue-50 rounded-lg text-blue-600">
                 <Upload size={20} />
               </div>
-              <h3 className="font-bold text-slate-900">Contract Document</h3>
+              <h3 className="font-bold text-slate-900">Contract Documents</h3>
             </div>
             
             <div 
@@ -853,7 +893,7 @@ export function NewContract() {
               <p className="text-sm font-bold text-slate-900">
                 {selectedFiles.length > 0 || newContract.documents?.length ? 'Add or replace contract documents' : 'Click to upload'}
               </p>
-              <p className="text-xs text-slate-500 mt-1">PDF, DOC, DOCX or PNG (max. 10MB)</p>
+              <p className="text-xs text-slate-500 mt-1">PDF, DOC, DOCX or PNG (max. 10MB each, multiple files supported)</p>
               <p className="text-xs font-semibold text-blue-600 mt-3">
                 {selectedFiles.length > 0
                   ? `${selectedFiles.length} new document${selectedFiles.length === 1 ? '' : 's'} selected`
@@ -1015,7 +1055,18 @@ export function NewContract() {
 
               <div className="space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Notification Email</label>
+                  <div className="flex items-center justify-between gap-3">
+                    <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Notification Email</label>
+                    <button
+                      type="button"
+                      onClick={handleAddCurrentUserNotificationEmail}
+                      disabled={isLoading || !currentSessionUser?.email}
+                      className="inline-flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-600 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Plus size={14} />
+                      Add Me
+                    </button>
+                  </div>
                   <div className="space-y-3">
                     {ensureContactInputs(newContract.notificationEmails, newContract.notificationEmail).map((email, index) => (
                       <div key={`notification-email-${index}`} className="flex items-center gap-3">
@@ -1162,7 +1213,12 @@ export function NewContract() {
                     {clientContactsForm.map((contact, index) => (
                       <div key={`client-contact-${index}`} className="rounded-2xl border border-slate-200 bg-white p-4">
                         <div className="flex items-start justify-between gap-3">
-                          <p className="text-sm font-bold text-slate-900">{contact.name || `Contact ${index + 1}`}</p>
+                          <div>
+                            {contact.title?.trim() && (
+                              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">{contact.title}</p>
+                            )}
+                            <p className="text-sm font-bold text-slate-900">{contact.name || `Contact ${index + 1}`}</p>
+                          </div>
                           {clientContactsForm.length > 1 && (
                             <button
                               type="button"
@@ -1174,8 +1230,18 @@ export function NewContract() {
                             </button>
                           )}
                         </div>
-                        <div className="mt-3 grid gap-3 md:grid-cols-3">
-                          <div className="md:col-span-1">
+                        <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                          <div>
+                            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">Title / Position</p>
+                            <input
+                              type="text"
+                              value={contact.title}
+                              onChange={(event) => handleClientContactFieldChange(index, 'title', event.target.value)}
+                              className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
+                              placeholder="CEO, COO, Legal Manager"
+                            />
+                          </div>
+                          <div>
                             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">Contact Person</p>
                             <input
                               type="text"

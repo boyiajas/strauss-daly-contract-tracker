@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  Download,
+  Filter,
   UserPlus,
   Shield,
   ShieldAlert,
@@ -10,6 +12,7 @@ import {
   Search,
   Edit2,
   Trash2,
+  Upload,
   UserCheck,
   UserMinus,
   Building2,
@@ -18,6 +21,8 @@ import { User } from '../types';
 import { deleteUser, fetchUsers, updateUser } from '../lib/users';
 import { cn } from '../lib/utils';
 import { useToast } from '../App';
+import { createUser } from '../lib/users';
+import { exportWorkbook, parseWorkbookCell, readWorkbookRows } from '../lib/excel';
 
 const roleIcons: any = {
   'Admin': ShieldAlert,
@@ -36,11 +41,18 @@ const roleColors: any = {
 export function UserList() {
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [roleFilter, setRoleFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [departmentFilter, setDepartmentFilter] = useState('');
 
   useEffect(() => {
     let isActive = true;
@@ -65,10 +77,157 @@ export function UserList() {
     };
   }, []);
 
-  const filteredUsers = users.filter(u => 
-    u.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    u.email.toLowerCase().includes(searchQuery.toLowerCase())
+  const departmentOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          users
+            .map((user) => user.department.trim())
+            .filter(Boolean)
+        )
+      ).sort((a, b) => a.localeCompare(b)),
+    [users]
   );
+
+  const filteredUsers = useMemo(() => {
+    const normalizedSearch = searchQuery.trim().toLowerCase();
+    return users.filter((user) => {
+      const matchesSearch =
+        !normalizedSearch ||
+        user.name.toLowerCase().includes(normalizedSearch) ||
+        user.email.toLowerCase().includes(normalizedSearch);
+      const matchesRole = !roleFilter || user.role === roleFilter;
+      const matchesStatus = !statusFilter || user.status === statusFilter;
+      const matchesDepartment = !departmentFilter || user.department === departmentFilter;
+
+      return matchesSearch && matchesRole && matchesStatus && matchesDepartment;
+    });
+  }, [departmentFilter, roleFilter, searchQuery, statusFilter, users]);
+
+  const normalizeUserKey = (value: string) => value.trim().toLowerCase();
+
+  const handleExport = async () => {
+    if (filteredUsers.length === 0) {
+      showToast('There are no user rows to export.', 'error');
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      const rows = filteredUsers.map((user) => ({
+        'User ID': user.id,
+        Name: user.name,
+        Email: user.email,
+        Role: user.role,
+        Department: user.department,
+        Status: user.status,
+      }));
+
+      const today = new Date().toISOString().slice(0, 10);
+      await exportWorkbook({
+        filename: `users-${today}.xlsx`,
+        sheetName: 'Users',
+        rows,
+        columnWidths: [12, 28, 34, 18, 24, 14],
+      });
+      showToast('Users exported to Excel.', 'success');
+    } catch {
+      showToast('Unable to export users right now.', 'error');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleImportClick = () => {
+    if (isImporting || isExporting) return;
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setIsImporting(true);
+    try {
+      const rows = await readWorkbookRows(file);
+      if (rows.length === 0) {
+        showToast('The selected workbook is empty.', 'error');
+        return;
+      }
+
+      const usersById = new Map(users.map((user) => [user.id, user]));
+      const usersByEmail = new Map(users.map((user) => [normalizeUserKey(user.email), user]));
+      const allowedRoles: User['role'][] = ['Admin', 'Authoriser', 'Manager', 'Viewer'];
+      const allowedStatuses: User['status'][] = ['Active', 'Inactive'];
+      let createdCount = 0;
+      let updatedCount = 0;
+      let skippedCount = 0;
+
+      for (const row of rows) {
+        const userId = parseWorkbookCell(row['User ID']);
+        const name = parseWorkbookCell(row['Name']);
+        const email = parseWorkbookCell(row['Email']);
+        const roleValue = parseWorkbookCell(row['Role']);
+        const department = parseWorkbookCell(row['Department']);
+        const statusValue = parseWorkbookCell(row['Status']);
+
+        const existingUser =
+          (userId ? usersById.get(userId) : undefined) ??
+          (email ? usersByEmail.get(normalizeUserKey(email)) : undefined);
+
+        if ((!name || !email) && !existingUser) {
+          skippedCount += 1;
+          continue;
+        }
+
+        const role = allowedRoles.includes(roleValue as User['role'])
+          ? (roleValue as User['role'])
+          : existingUser?.role ?? 'Viewer';
+        const status = allowedStatuses.includes(statusValue as User['status'])
+          ? (statusValue as User['status'])
+          : existingUser?.status ?? 'Active';
+
+        if (existingUser) {
+          const updatedUser = await updateUser(existingUser.id, {
+            name: name || existingUser.name,
+            email: email || existingUser.email,
+            role,
+            department: department || existingUser.department,
+            status,
+          });
+          usersById.set(updatedUser.id, updatedUser);
+          usersByEmail.set(normalizeUserKey(updatedUser.email), updatedUser);
+          updatedCount += 1;
+        } else {
+          const createdUser = await createUser({
+            name,
+            email,
+            role,
+            department,
+            status,
+          });
+          usersById.set(createdUser.id, createdUser);
+          usersByEmail.set(normalizeUserKey(createdUser.email), createdUser);
+          createdCount += 1;
+        }
+      }
+
+      const refreshedUsers = Array.from(usersById.values()).sort((a, b) => a.name.localeCompare(b.name));
+      setUsers(refreshedUsers);
+      showToast(
+        `User import completed. Created ${createdCount}, updated ${updatedCount}, skipped ${skippedCount}.`,
+        'success'
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to import users.', 'error');
+    } finally {
+      setIsImporting(false);
+      event.target.value = '';
+    }
+  };
 
   const handleToggleStatus = async (user: User) => {
     const nextStatus = user.status === 'Active' ? 'Inactive' : 'Active';
@@ -100,8 +259,8 @@ export function UserList() {
     : loadError
       ? loadError
       : filteredUsers.length === 0
-        ? searchQuery
-          ? 'No users match your search.'
+        ? searchQuery || roleFilter || statusFilter || departmentFilter
+          ? 'No users match your current search or filters.'
           : 'No users yet. Add one to get started.'
         : null;
 
@@ -112,27 +271,124 @@ export function UserList() {
           <h2 className="text-2xl font-bold text-slate-900">User Management</h2>
           <p className="text-slate-500 text-sm">Control access levels and manage team permissions.</p>
         </div>
-        <button 
-          onClick={() => navigate('/users/new')}
-          className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 rounded-lg text-sm font-semibold text-white hover:bg-blue-700 transition-all shadow-lg shadow-blue-600/20"
-        >
-          <UserPlus size={18} />
-          Add New User
-        </button>
-      </div>
-
-      <div className="relative max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-        <input 
-          type="text" 
-          placeholder="Search by name or email..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-600/20 transition-all"
-        />
+        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.xls"
+            className="hidden"
+            onChange={(event) => void handleImportFile(event)}
+          />
+          <button 
+            onClick={() => navigate('/users/new')}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 rounded-lg text-sm font-semibold text-white hover:bg-blue-700 transition-all shadow-lg shadow-blue-600/20"
+          >
+            <UserPlus size={18} />
+            Add New User
+          </button>
+          <button
+            onClick={handleImportClick}
+            disabled={isImporting || isExporting}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50"
+          >
+            <Upload size={16} />
+            {isImporting ? 'Importing...' : 'Import'}
+          </button>
+          <button
+            onClick={() => setIsFilterOpen((prev) => !prev)}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+          >
+            <Filter size={16} />
+            {isFilterOpen ? 'Hide Filters' : 'Filters'}
+          </button>
+          <button
+            onClick={() => void handleExport()}
+            disabled={isImporting || isExporting}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50"
+          >
+            <Download size={16} />
+            {isExporting ? 'Exporting...' : 'Export'}
+          </button>
+        </div>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        {isFilterOpen && (
+          <div className="px-4 sm:px-6 py-4 border-b border-slate-100 bg-slate-50/60">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Role</label>
+                <select
+                  value={roleFilter}
+                  onChange={(event) => setRoleFilter(event.target.value)}
+                  className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-600/20 outline-none"
+                >
+                  <option value="">All roles</option>
+                  <option value="Admin">Admin</option>
+                  <option value="Authoriser">Authoriser</option>
+                  <option value="Manager">Manager</option>
+                  <option value="Viewer">Viewer</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Status</label>
+                <select
+                  value={statusFilter}
+                  onChange={(event) => setStatusFilter(event.target.value)}
+                  className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-600/20 outline-none"
+                >
+                  <option value="">All statuses</option>
+                  <option value="Active">Active</option>
+                  <option value="Inactive">Inactive</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Department</label>
+                <select
+                  value={departmentFilter}
+                  onChange={(event) => setDepartmentFilter(event.target.value)}
+                  className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-600/20 outline-none"
+                >
+                  <option value="">All departments</option>
+                  {departmentOptions.map((department) => (
+                    <option key={department} value={department}>
+                      {department}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="mt-4 flex items-center justify-between gap-3">
+              <p className="text-xs text-slate-500">
+                Filter users by role, account status, and department assignment.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setRoleFilter('');
+                  setStatusFilter('');
+                  setDepartmentFilter('');
+                }}
+                disabled={!roleFilter && !statusFilter && !departmentFilter}
+                className="text-xs font-bold text-blue-600 hover:text-blue-700 disabled:opacity-50"
+              >
+                Clear filters
+              </button>
+            </div>
+          </div>
+        )}
+        <div className="p-4 border-b border-slate-100">
+          <div className="relative max-w-md">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+            <input 
+              type="text" 
+              placeholder="Search by name or email..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-4 py-2 bg-slate-50 border-none rounded-xl text-sm focus:ring-2 focus:ring-blue-600/20 transition-all"
+            />
+          </div>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>

@@ -19,7 +19,9 @@ import { cn } from '../lib/utils';
 const navItems = [
   { icon: LayoutDashboard, label: 'Dashboard', path: '/' },
   { icon: FileText, label: 'Contracts', path: '/contracts' },
+  { icon: ClipboardList, label: 'Tender', path: '/tenders' },
   { icon: Briefcase, label: 'Clients', path: '/clients' },
+  { icon: Briefcase, label: 'Supplies', path: '/supplies' },
   { icon: BookUser, label: 'Address Book', path: '/address-book' },
   { icon: Users, label: 'User Management', path: '/users' },
   { icon: Building2, label: 'Departments', path: '/departments' },

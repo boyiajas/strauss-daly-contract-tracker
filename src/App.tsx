@@ -7,6 +7,7 @@ import { ContractList } from './components/ContractList';
 import { UserList } from './components/UserList';
 import { ClientManagement } from './components/ClientManagement';
 import { AddressBook } from './components/AddressBook';
+import { TenderManagement } from './components/TenderManagement';
 import { DepartmentManagement } from './components/DepartmentManagement';
 import { Settings } from './components/Settings';
 import { Notifications } from './components/Notifications';
@@ -104,12 +105,14 @@ export default function App() {
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/contracts" element={<ContractList />} />
+              <Route path="/tenders" element={<TenderManagement />} />
               <Route path="/contracts/new" element={<NewContract />} />
               <Route path="/contracts/:contractId" element={<ContractDetail />} />
               <Route path="/contracts/:contractId/edit" element={<NewContract />} />
               <Route path="/profile" element={<ProfileInfo user={user} onUserUpdate={handleUserUpdate} />} />
               <Route path="/users" element={<UserList />} />
-              <Route path="/clients" element={<ClientManagement />} />
+              <Route path="/clients" element={<ClientManagement mode="clients" />} />
+              <Route path="/supplies" element={<ClientManagement mode="supplies" />} />
               <Route path="/address-book" element={<AddressBook />} />
               <Route path="/users/new" element={<NewUser />} />
               <Route path="/users/:userId/edit" element={<NewUser />} />

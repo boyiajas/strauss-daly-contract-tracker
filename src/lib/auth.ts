@@ -1,10 +1,15 @@
 import { UserRole } from '../types';
 
-type SessionUser = {
+export type SessionUser = {
+  id?: string;
+  name?: string;
+  email?: string;
   role?: UserRole;
+  department?: string;
+  status?: 'Active' | 'Inactive';
 };
 
-export const getCurrentUserRole = (): UserRole | null => {
+export const getCurrentSessionUser = (): SessionUser | null => {
   if (typeof window === 'undefined') {
     return null;
   }
@@ -13,11 +18,14 @@ export const getCurrentUserRole = (): UserRole | null => {
   if (!raw) return null;
 
   try {
-    const user = JSON.parse(raw) as SessionUser;
-    return user.role ?? null;
+    return JSON.parse(raw) as SessionUser;
   } catch {
     return null;
   }
+};
+
+export const getCurrentUserRole = (): UserRole | null => {
+  return getCurrentSessionUser()?.role ?? null;
 };
 
 export const canAuthoriseContracts = (role: UserRole | null) =>

@@ -167,7 +167,7 @@ class ContractController extends Controller
     public function destroy(Contract $contract)
     {
         $title = $contract->title;
-        $this->deleteStoredFile($contract->file_path);
+        $this->deleteStoredDocuments($contract);
         $contract->delete();
 
         AuditLog::record([
@@ -336,5 +336,20 @@ class ContractController extends Controller
         }
 
         Storage::disk('public')->delete($path);
+    }
+
+    private function deleteStoredDocuments(Contract $contract): void
+    {
+        $documents = collect($contract->documents ?? [])
+            ->map(fn ($document) => is_array($document) ? ($document['path'] ?? null) : null)
+            ->filter()
+            ->push($contract->file_path)
+            ->filter()
+            ->unique()
+            ->values();
+
+        foreach ($documents as $path) {
+            $this->deleteStoredFile($path);
+        }
     }
 }
