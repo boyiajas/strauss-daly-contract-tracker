@@ -9,6 +9,7 @@ use App\Http\Controllers\NotificationSettingController;
 use App\Http\Controllers\SystemSettingController;
 use App\Http\Controllers\TenderController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\SupplierController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -29,6 +30,7 @@ Route::delete('/contracts/{contract}', [ContractController::class, 'destroy']);
 
 Route::get('/tenders', [TenderController::class, 'index']);
 Route::post('/tenders', [TenderController::class, 'store']);
+Route::get('/tenders/{tender}/document', [TenderController::class, 'document']);
 Route::patch('/tenders/{tender}', [TenderController::class, 'update']);
 Route::delete('/tenders/{tender}', [TenderController::class, 'destroy']);
 
@@ -36,6 +38,11 @@ Route::get('/clients', [ClientController::class, 'index']);
 Route::post('/clients', [ClientController::class, 'store']);
 Route::patch('/clients/{client}', [ClientController::class, 'update']);
 Route::delete('/clients/{client}', [ClientController::class, 'destroy']);
+
+Route::get('/suppliers', [SupplierController::class, 'index']);
+Route::post('/suppliers', [SupplierController::class, 'store']);
+Route::patch('/suppliers/{supplier}', [SupplierController::class, 'update']);
+Route::delete('/suppliers/{supplier}', [SupplierController::class, 'destroy']);
 
 Route::get('/departments', [DepartmentController::class, 'index']);
 Route::post('/departments', [DepartmentController::class, 'store']);

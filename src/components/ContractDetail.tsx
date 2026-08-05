@@ -21,6 +21,7 @@ import {
 import { Contract } from '../types';
 import { fetchContract } from '../lib/contracts';
 import { useToast } from '../App';
+import { sendTestNotification } from '../lib/notifications';
 import { cn, formatCurrency } from '../lib/utils';
 import { canAuthoriseContracts, getCurrentUserRole } from '../lib/auth';
 import {
@@ -72,6 +73,7 @@ export function ContractDetail() {
   const { showToast } = useToast();
   const [contract, setContract] = useState<Contract | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isTestingNotification, setIsTestingNotification] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const currentUserRole = getCurrentUserRole();
   const userCanAuthorise = canAuthoriseContracts(currentUserRole);
@@ -139,6 +141,26 @@ export function ContractDetail() {
       showToast('Contract approved and activated successfully.', 'success');
     } catch {
       showToast('Unable to approve contract right now.', 'error');
+    }
+  };
+
+  const handleTestNotification = async () => {
+    if (!contract) return;
+
+    const recipient = notificationEmails[0] || contract.assignedToUserEmail;
+    setIsTestingNotification(true);
+    showToast('Sending test notification...');
+
+    try {
+      await sendTestNotification({
+        recipient,
+        subject: `Test notification for contract: ${contract.title}`,
+      });
+      showToast('Test notification sent successfully.', 'success');
+    } catch {
+      showToast('Unable to send test notification right now.', 'error');
+    } finally {
+      setIsTestingNotification(false);
     }
   };
 
@@ -230,6 +252,14 @@ export function ContractDetail() {
             </button>
           )}
           <button
+            onClick={handleTestNotification}
+            disabled={isTestingNotification}
+            className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-bold text-slate-700 transition-all hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Bell size={18} />
+            {isTestingNotification ? 'Testing...' : 'Test Notification'}
+          </button>
+          <button
             onClick={() => showToast('Contract summary export coming soon')}
             className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-bold text-slate-700 transition-all hover:bg-slate-50"
           >
@@ -314,6 +344,7 @@ export function ContractDetail() {
 
               <div className="grid gap-4 md:grid-cols-2">
                 <DetailItem icon={Building2} label="Client" value={contract.clientName || contract.partyName} />
+                <DetailItem icon={Building2} label="Supplier" value={contract.supplierName || 'No linked supplier'} />
                 <DetailItem icon={FolderKanban} label="Department" value={contract.departmentName || 'Not assigned'} />
                 <DetailItem icon={Tag} label="Category" value={contract.category} />
                 <DetailItem icon={ShieldCheck} label="Sensitivity" value={contract.sensitivityLevel || 'Standard'} />

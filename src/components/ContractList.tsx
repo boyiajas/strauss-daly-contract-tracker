@@ -148,6 +148,7 @@ export function ContractList() {
         normalizedSearch.length === 0 ||
         contract.title.toLowerCase().includes(normalizedSearch) ||
         contract.partyName.toLowerCase().includes(normalizedSearch) ||
+        (contract.supplierName ?? '').toLowerCase().includes(normalizedSearch) ||
         (contract.departmentName ?? '').toLowerCase().includes(normalizedSearch) ||
         (contract.contractType ?? '').toLowerCase().includes(normalizedSearch) ||
         (contract.portfolio ?? '').toLowerCase().includes(normalizedSearch) ||
@@ -292,6 +293,7 @@ export function ContractList() {
             'Contract ID': contract.id,
             'Contract Title': contract.title,
             Counterparty: contract.partyName,
+            Supplier: contract.supplierName ?? '',
             'Sensitivity Level': contract.sensitivityLevel ?? 'Standard',
             Department: contract.departmentName ?? '',
             Type: contract.contractType ?? '',
@@ -320,6 +322,7 @@ export function ContractList() {
           { wch: 12 },
           { wch: 36 },
           { wch: 32 },
+          { wch: 28 },
           { wch: 18 },
           { wch: 22 },
           { wch: 24 },
@@ -346,7 +349,7 @@ export function ContractList() {
         });
         worksheet['!cols'] = columns;
 
-        const valueColumnIndex = 13;
+        const valueColumnIndex = 14;
         const range = XLSX.utils.decode_range(worksheet['!ref'] ?? 'A1');
         for (let row = range.s.r + 1; row <= range.e.r; row += 1) {
           const cellAddress = XLSX.utils.encode_cell({ c: valueColumnIndex, r: row });
@@ -775,7 +778,7 @@ export function ContractList() {
             <thead>
               <tr className="bg-slate-50/50 border-b border-slate-200">
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Contract Details</th>
-                <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Client / Supplies</th>
+                <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Client / Suppliers</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Duration</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Value</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Status</th>
@@ -846,9 +849,19 @@ export function ContractList() {
                       </div>
                     </td>
                     <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        <Building2 size={14} className="text-slate-400" />
-                        <span className="text-sm text-slate-600 font-medium">{contract.clientName || contract.partyName}</span>
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-2">
+                          <Building2 size={14} className="text-slate-400" />
+                          <span className="text-sm font-medium text-slate-600">{contract.clientName || contract.partyName}</span>
+                        </div>
+                        {contract.supplierName && (
+                          <div className="flex items-center gap-2">
+                            <Building2 size={14} className="text-slate-400" />
+                            <span className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
+                              Supplier: {contract.supplierName}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </td>
                     <td className="px-6 py-4">

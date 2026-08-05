@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\NotificationLog;
 use App\Models\NotificationSetting;
+use App\Services\NotificationEmailService;
 use Illuminate\Http\Request;
 
 class NotificationLogController extends Controller
@@ -34,11 +35,16 @@ class NotificationLogController extends Controller
         return response()->json($log, 201);
     }
 
-    public function test(Request $request)
+    public function test(Request $request, NotificationEmailService $notificationEmailService)
     {
+        $validated = $request->validate([
+            'recipient' => ['nullable', 'string', 'max:255'],
+            'subject' => ['nullable', 'string', 'max:255'],
+        ]);
+
         $settings = NotificationSetting::query()->with('recipients')->first();
         $fallbackRecipient = $settings?->primary_email ?? 'notifications@example.com';
-        $recipient = $request->input('recipient');
+        $recipient = $validated['recipient'] ?? null;
         if (!$recipient && $settings) {
             $recipient = $settings->recipients
                 ->where('channel', 'Email')
@@ -47,21 +53,14 @@ class NotificationLogController extends Controller
                 ->first();
         }
         $recipient = $recipient ?? $fallbackRecipient;
+        $subject = $validated['subject'] ?? 'Test notification';
+        $log = $notificationEmailService->sendTestEmail($recipient, $subject);
 
-        $log = NotificationLog::create([
-            'recipient' => $recipient,
-            'type' => 'Email',
-            'status' => 'Sent',
-            'subject' => 'Test notification',
-        ]);
-
-        AuditLog::record([
-            'user' => $request->user()?->name ?? 'System',
-            'action' => 'Sent Test Notification',
-            'module' => 'System',
-            'details' => sprintf('Sent test notification to %s', $recipient),
-            'status' => 'Success',
-        ]);
+        if ($log->status !== 'Sent') {
+            return response()->json([
+                'message' => 'Unable to send test notification.',
+            ], 500);
+        }
 
         return response()->json($log, 201);
     }

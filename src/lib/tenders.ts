@@ -11,6 +11,10 @@ type TenderApi = {
   notification_emails?: string[] | null;
   notification_phones?: string[] | null;
   notification_days?: number[] | null;
+  documents?: Array<{
+    name: string;
+    path: string;
+  }> | null;
   created_at?: string;
   updated_at?: string;
 };
@@ -58,6 +62,11 @@ const mapTenderFromApi = (tender: TenderApi): Tender => {
     notificationEmails,
     notificationPhones,
     notificationDays: tender.notification_days ?? [30, 14, 7],
+    documents: (tender.documents ?? [])
+      .filter((document): document is { name: string; path: string } =>
+        Boolean(document?.name) && Boolean(document?.path)
+      )
+      .map((document) => ({ name: document.name, path: document.path })),
     lastModified: tender.updated_at || tender.created_at || tender.important_date,
   };
 };
@@ -85,6 +94,45 @@ const mapTenderToApi = (tender: Partial<Tender>) => {
   };
 };
 
+const appendFormValue = (formData: FormData, key: string, value: unknown) => {
+  if (value === null || value === undefined || value === '') {
+    return;
+  }
+
+  if (Array.isArray(value)) {
+    value.forEach((item) => appendFormValue(formData, `${key}[]`, item));
+    return;
+  }
+
+  formData.append(key, String(value));
+};
+
+const buildTenderFormData = (
+  tender: Partial<Tender>,
+  files?: File[] | null,
+  method?: 'PATCH',
+  removedDocuments?: string[]
+) => {
+  const payload = mapTenderToApi(tender);
+  const formData = new FormData();
+
+  if (method) {
+    formData.append('_method', method);
+  }
+
+  Object.entries(payload).forEach(([key, value]) => appendFormValue(formData, key, value));
+
+  if (removedDocuments?.length) {
+    removedDocuments.forEach((path) => formData.append('removed_documents[]', path));
+  }
+
+  if (files?.length) {
+    files.forEach((file) => formData.append('tender_files[]', file));
+  }
+
+  return formData;
+};
+
 export const fetchTenders = async () => {
   const response = await fetch('/api/tenders', {
     headers: { Accept: 'application/json' },
@@ -98,14 +146,17 @@ export const fetchTenders = async () => {
   return data.map(mapTenderFromApi);
 };
 
-export const createTender = async (tender: Partial<Tender>) => {
+export const createTender = async (
+  tender: Partial<Tender>,
+  files?: File[] | null,
+  removedDocuments: string[] = []
+) => {
   const response = await fetch('/api/tenders', {
     method: 'POST',
     headers: {
       Accept: 'application/json',
-      'Content-Type': 'application/json',
     },
-    body: JSON.stringify(mapTenderToApi(tender)),
+    body: buildTenderFormData(tender, files, undefined, removedDocuments),
   });
 
   if (!response.ok) {
@@ -118,14 +169,18 @@ export const createTender = async (tender: Partial<Tender>) => {
   return mapTenderFromApi(data);
 };
 
-export const updateTender = async (id: string, tender: Partial<Tender>) => {
+export const updateTender = async (
+  id: string,
+  tender: Partial<Tender>,
+  files?: File[] | null,
+  removedDocuments: string[] = []
+) => {
   const response = await fetch(`/api/tenders/${id}`, {
-    method: 'PATCH',
+    method: 'POST',
     headers: {
       Accept: 'application/json',
-      'Content-Type': 'application/json',
     },
-    body: JSON.stringify(mapTenderToApi(tender)),
+    body: buildTenderFormData(tender, files, 'PATCH', removedDocuments),
   });
 
   if (!response.ok) {

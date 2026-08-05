@@ -112,7 +112,8 @@ export default function App() {
               <Route path="/profile" element={<ProfileInfo user={user} onUserUpdate={handleUserUpdate} />} />
               <Route path="/users" element={<UserList />} />
               <Route path="/clients" element={<ClientManagement mode="clients" />} />
-              <Route path="/supplies" element={<ClientManagement mode="supplies" />} />
+              <Route path="/suppliers" element={<ClientManagement mode="suppliers" />} />
+              <Route path="/supplies" element={<Navigate to="/suppliers" replace />} />
               <Route path="/address-book" element={<AddressBook />} />
               <Route path="/users/new" element={<NewUser />} />
               <Route path="/users/:userId/edit" element={<NewUser />} />

@@ -1,13 +1,26 @@
-import { Client, Contract, ContractDocument, Department } from '../types';
+import { Client, Contract, ContractDocument, Department, Supplier } from '../types';
 
 type ContractApi = {
   id: number;
   title: string;
   party_name: string;
   client_id?: number | null;
+  supplier_id?: number | null;
+  supplier_name?: string | null;
   client?: {
     id: number;
     title?: string | null;
+    name: string;
+    address?: string | null;
+    contacts?: Array<{
+      title?: string | null;
+      name: string;
+      email?: string | null;
+      phone?: string | null;
+    }> | null;
+  } | null;
+  supplier?: {
+    id: number;
     name: string;
     address?: string | null;
     contacts?: Array<{
@@ -116,6 +129,19 @@ export const mapContractFromApi = (contract: ContractApi): Contract => {
         })),
       }
     : undefined;
+  const supplier: Supplier | undefined = contract.supplier
+    ? {
+        id: String(contract.supplier.id),
+        name: contract.supplier.name,
+        address: contract.supplier.address ?? undefined,
+        contacts: (contract.supplier.contacts ?? []).map((contact) => ({
+          title: contact.title ?? undefined,
+          name: contact.name,
+          email: contact.email ?? undefined,
+          phone: contact.phone ?? undefined,
+        })),
+      }
+    : undefined;
 
   return {
     id: String(contract.id),
@@ -124,6 +150,9 @@ export const mapContractFromApi = (contract: ContractApi): Contract => {
     clientId: contract.client_id ? String(contract.client_id) : undefined,
     clientName: contract.client?.name ?? contract.party_name,
     client,
+    supplierId: contract.supplier_id ? String(contract.supplier_id) : undefined,
+    supplierName: contract.supplier?.name ?? contract.supplier_name ?? undefined,
+    supplier,
     sensitivityLevel: (contract.sensitivity_level as Contract['sensitivityLevel']) ?? undefined,
     assignedToUserId: contract.assigned_user_id ? String(contract.assigned_user_id) : undefined,
     assignedToUserName: contract.assigned_user?.name ?? undefined,
@@ -166,6 +195,8 @@ export const mapContractToApi = (contract: Partial<Contract>) => {
     title: contract.title ?? '',
     party_name: contract.clientName ?? contract.partyName ?? '',
     client_id: contract.clientId ? Number(contract.clientId) : null,
+    supplier_id: contract.supplierId ? Number(contract.supplierId) : null,
+    supplier_name: contract.supplierName ?? null,
     sensitivity_level: contract.sensitivityLevel ?? 'Standard',
     assigned_user_id: contract.assignedToUserId ? Number(contract.assignedToUserId) : null,
     department_id: contract.departmentId ? Number(contract.departmentId) : null,
@@ -323,6 +354,7 @@ export const parseContractsWorkbook = async (
     const partyName = parseStringCell(row.Counterparty);
     const departmentName = parseStringCell(row.Department);
     const department = departmentMap.get(normalizeLookupKey(departmentName));
+    const supplierName = parseStringCell(row.Supplier);
     const contractType = parseStringCell(row.Type);
     const category = parseStringCell(row.Category);
     const portfolio = parseStringCell(row.Portfolio);
@@ -386,6 +418,7 @@ export const parseContractsWorkbook = async (
       contract: {
         title,
         partyName,
+        supplierName: supplierName || undefined,
         departmentId: department.id,
         departmentName: department.name,
         contractType,

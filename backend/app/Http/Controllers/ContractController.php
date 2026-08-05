@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\Client;
 use App\Models\Contract;
+use App\Models\Supplier;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
@@ -18,7 +19,7 @@ class ContractController extends Controller
     public function index()
     {
         $contracts = Contract::query()
-            ->with(['department', 'client', 'assignedUser'])
+            ->with(['department', 'client', 'supplier', 'assignedUser'])
             ->orderByDesc('created_at')
             ->get();
 
@@ -41,6 +42,8 @@ class ContractController extends Controller
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'client_id' => ['nullable', 'integer', 'exists:clients,id'],
+            'supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
+            'supplier_name' => ['nullable', 'string', 'max:255'],
             'sensitivity_level' => ['nullable', 'string', 'in:Standard,Confidential,Restricted'],
             'assigned_user_id' => ['nullable', 'integer', 'exists:users,id'],
             'party_name' => ['required', 'string', 'max:255'],
@@ -71,12 +74,12 @@ class ContractController extends Controller
             'contract_files.*' => ['file', 'mimes:pdf,doc,docx,png', 'max:10240'],
         ]);
 
-        $data = $this->syncClientData($this->prepareNotificationContacts($data));
+        $data = $this->syncSupplierData($this->syncClientData($this->prepareNotificationContacts($data)));
         $data = $this->storeContractFile($request, $data);
         $data['status'] = 'Pending Approval';
 
         $contract = Contract::create($data);
-        $contract->load(['department', 'client', 'assignedUser']);
+        $contract->load(['department', 'client', 'supplier', 'assignedUser']);
 
         AuditLog::record([
             'user' => $request->user()?->name ?? 'System',
@@ -94,7 +97,7 @@ class ContractController extends Controller
      */
     public function show(Contract $contract)
     {
-        return response()->json($contract->load(['department', 'client', 'assignedUser']));
+        return response()->json($contract->load(['department', 'client', 'supplier', 'assignedUser']));
     }
 
     /**
@@ -113,6 +116,8 @@ class ContractController extends Controller
         $data = $request->validate([
             'title' => ['sometimes', 'string', 'max:255'],
             'client_id' => ['sometimes', 'nullable', 'integer', 'exists:clients,id'],
+            'supplier_id' => ['sometimes', 'nullable', 'integer', 'exists:suppliers,id'],
+            'supplier_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'sensitivity_level' => ['sometimes', 'nullable', 'string', 'in:Standard,Confidential,Restricted'],
             'assigned_user_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
             'party_name' => ['sometimes', 'string', 'max:255'],
@@ -143,12 +148,12 @@ class ContractController extends Controller
             'contract_files.*' => ['file', 'mimes:pdf,doc,docx,png', 'max:10240'],
         ]);
 
-        $data = $this->syncClientData($this->prepareNotificationContacts($data));
+        $data = $this->syncSupplierData($this->syncClientData($this->prepareNotificationContacts($data)));
         $data = $this->storeContractFile($request, $data, $contract);
         $data['status'] = 'Pending Approval';
 
         $contract->update($data);
-        $contract->load(['department', 'client', 'assignedUser']);
+        $contract->load(['department', 'client', 'supplier', 'assignedUser']);
 
         AuditLog::record([
             'user' => $request->user()?->name ?? 'System',
@@ -186,7 +191,7 @@ class ContractController extends Controller
         $contract->update([
             'status' => 'Active',
         ]);
-        $contract->load(['department', 'client', 'assignedUser']);
+        $contract->load(['department', 'client', 'supplier', 'assignedUser']);
 
         AuditLog::record([
             'user' => $request->user()?->name ?? 'System',
@@ -278,6 +283,27 @@ class ContractController extends Controller
             ]);
             $data['client_id'] = $client->id;
             $data['party_name'] = $client->name;
+        }
+
+        return $data;
+    }
+
+    private function syncSupplierData(array $data): array
+    {
+        if (!empty($data['supplier_id'])) {
+            $supplier = Supplier::query()->find($data['supplier_id']);
+            if ($supplier) {
+                $data['supplier_name'] = $supplier->name;
+                return $data;
+            }
+        }
+
+        if (!empty($data['supplier_name'])) {
+            $supplier = Supplier::firstOrCreate([
+                'name' => trim((string) $data['supplier_name']),
+            ]);
+            $data['supplier_id'] = $supplier->id;
+            $data['supplier_name'] = $supplier->name;
         }
 
         return $data;

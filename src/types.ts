@@ -11,6 +11,14 @@ export interface Client {
   contractCount?: number;
 }
 
+export interface Supplier {
+  id: string;
+  name: string;
+  address?: string;
+  contacts?: ClientContact[];
+  contractCount?: number;
+}
+
 export interface ContractDocument {
   name: string;
   path: string;
@@ -30,6 +38,9 @@ export interface Contract {
   clientId?: string;
   clientName?: string;
   client?: Client;
+  supplierId?: string;
+  supplierName?: string;
+  supplier?: Supplier;
   sensitivityLevel?: ContractSensitivity;
   assignedToUserId?: string;
   assignedToUserName?: string;
@@ -68,6 +79,7 @@ export interface Tender {
   notificationEmails?: string[];
   notificationPhones?: string[];
   notificationDays?: number[];
+  documents?: ContractDocument[];
   lastModified: string;
 }
 

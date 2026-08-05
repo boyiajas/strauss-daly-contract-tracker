@@ -4,14 +4,15 @@ import { Building2, Download, Edit2, ExternalLink, Filter, MoreVertical, Plus, S
 import { useNavigate } from 'react-router-dom';
 import { createClient, deleteClient, fetchClients, updateClient } from '../lib/clients';
 import { fetchContracts } from '../lib/contracts';
+import { createSupplier, deleteSupplier, fetchSuppliers, updateSupplier } from '../lib/suppliers';
 import { useToast } from '../App';
-import { Client, Contract } from '../types';
+import { Client, Contract, Supplier } from '../types';
 import { exportWorkbook, parseWorkbookCell, readWorkbookRows } from '../lib/excel';
 import { formatCurrency } from '../lib/utils';
 
 type ClientModalState = {
   mode: 'create' | 'edit';
-  client?: Client;
+  client?: Client | Supplier;
 };
 
 type ClientSummary = {
@@ -24,8 +25,10 @@ type ClientSummary = {
 };
 
 type ClientManagementProps = {
-  mode?: 'clients' | 'supplies';
+  mode?: 'clients' | 'suppliers';
 };
+
+type ManagedEntity = Client | Supplier;
 
 const getLatestDate = (current?: string, incoming?: string) => {
   if (!incoming) return current;
@@ -37,7 +40,7 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [clients, setClients] = useState<Client[]>([]);
+  const [clients, setClients] = useState<ManagedEntity[]>([]);
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -54,17 +57,20 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
   const [activeContractFilter, setActiveContractFilter] = useState('');
   const [reviewDateFilter, setReviewDateFilter] = useState('');
 
-  const isSuppliesMode = mode === 'supplies';
-  const pageTitle = isSuppliesMode ? 'Supplies' : 'Clients';
-  const singularLabel = isSuppliesMode ? 'Supply' : 'Client';
-  const pageDescription = isSuppliesMode
-    ? 'Manage supply records and review the contracts linked to each supply.'
+  const isSuppliersMode = mode === 'suppliers';
+  const pageTitle = isSuppliersMode ? 'Suppliers' : 'Clients';
+  const singularLabel = isSuppliersMode ? 'Supplier' : 'Client';
+  const pageDescription = isSuppliersMode
+    ? 'Manage supplier records and review the contracts linked to each supplier.'
     : 'Manage client records and review the contracts linked to each client.';
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [clientData, contractData] = await Promise.all([fetchClients(), fetchContracts()]);
+      const [clientData, contractData] = await Promise.all([
+        isSuppliersMode ? fetchSuppliers() : fetchClients(),
+        fetchContracts(),
+      ]);
       setClients(clientData);
       setContracts(contractData);
       setLoadError(null);
@@ -73,7 +79,7 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [isSuppliersMode, pageTitle]);
 
   useEffect(() => {
     void loadData();
@@ -83,7 +89,10 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
     return clients
       .map<ClientSummary>((client) => {
         const linkedContracts = contracts.filter(
-          (contract) => contract.clientId === client.id || (!contract.clientId && contract.partyName === client.name)
+          (contract) =>
+            isSuppliersMode
+              ? contract.supplierId === client.id || (!contract.supplierId && contract.supplierName === client.name)
+              : contract.clientId === client.id || (!contract.clientId && contract.partyName === client.name)
         );
 
         return {
@@ -121,10 +130,7 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
     });
   }, [activeContractFilter, clientSummaries, contractLinkFilter, reviewDateFilter, searchQuery]);
 
-  const clientsById = useMemo(
-    () => new Map(clients.map((client) => [client.id, client])),
-    [clients]
-  );
+  const clientsById = useMemo(() => new Map(clients.map((client) => [client.id, client])), [clients]);
 
   const normalizeClientKey = (value: string) => value.trim().toLowerCase();
 
@@ -195,8 +201,10 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
       let skippedCount = 0;
 
       for (const row of rows) {
-        const clientId = parseWorkbookCell(row['Client ID'] || row['Supply ID']);
-        const clientName = parseWorkbookCell(row['Client Name'] || row['Supply Name'] || row['Client'] || row['Supply']);
+        const clientId = parseWorkbookCell(row['Client ID'] || row['Supplier ID']);
+        const clientName = parseWorkbookCell(
+          row['Client Name'] || row['Supplier Name'] || row.Client || row.Supplier
+        );
         const address = parseWorkbookCell(row['Address']);
 
         const existingClient =
@@ -218,7 +226,7 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
           clientsByKey.set(normalizeClientKey(updatedClient.name), updatedClient);
           updatedCount += 1;
         } else if (clientName) {
-          const createdClient = await createClient({
+          const createdClient = await (isSuppliersMode ? createSupplier : createClient)({
             name: clientName,
             address,
             contacts: [],
@@ -257,7 +265,7 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
     setModalState({ mode: 'create' });
   };
 
-  const openEditModal = (client: Client) => {
+  const openEditModal = (client: ManagedEntity) => {
     setClientForm({
       name: client.name,
       address: client.address ?? '',
@@ -275,14 +283,14 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
     setIsSavingClient(true);
     try {
       if (modalState?.mode === 'edit' && modalState.client) {
-        await updateClient(modalState.client.id, {
+        await (isSuppliersMode ? updateSupplier : updateClient)(modalState.client.id, {
           ...modalState.client,
           name,
           address: clientForm.address ?? '',
         });
         showToast(`${singularLabel} updated successfully.`, 'success');
       } else {
-        await createClient({ name, address: clientForm.address ?? '', contacts: [] });
+        await (isSuppliersMode ? createSupplier : createClient)({ name, address: clientForm.address ?? '', contacts: [] });
         showToast(`${singularLabel} created successfully.`, 'success');
       }
       setModalState(null);
@@ -303,7 +311,7 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
 
     setDeletingClientId(client.id);
     try {
-      await deleteClient(client.id);
+      await (isSuppliersMode ? deleteSupplier : deleteClient)(client.id);
       setClients((prev) => prev.filter((item) => item.id !== client.id));
       showToast(`${singularLabel} deleted successfully.`, 'success');
     } catch (error) {
@@ -385,7 +393,7 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
                   onChange={(event) => setActiveContractFilter(event.target.value)}
                   className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-600/20 outline-none"
                 >
-                  <option value="">All clients</option>
+                  <option value="">{`All ${pageTitle.toLowerCase()}`}</option>
                   <option value="has-active">Has active contracts</option>
                   <option value="no-active">No active contracts</option>
                 </select>
@@ -397,7 +405,7 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
                   onChange={(event) => setReviewDateFilter(event.target.value)}
                   className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-600/20 outline-none"
                 >
-                  <option value="">All clients</option>
+                  <option value="">{`All ${pageTitle.toLowerCase()}`}</option>
                   <option value="has-review-date">Has review date</option>
                   <option value="missing-review-date">Missing review date</option>
                 </select>
@@ -427,7 +435,7 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
             <input
               type="text"
-              placeholder="Search clients..."
+              placeholder={`Search ${pageTitle.toLowerCase()}...`}
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               className="w-full pl-10 pr-4 py-2 bg-slate-50 border-none rounded-xl text-sm focus:ring-2 focus:ring-blue-600/20 transition-all"
@@ -546,7 +554,7 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
                       value={clientForm.name ?? ''}
                       onChange={(event) => setClientForm((prev) => ({ ...prev, name: event.target.value }))}
                       className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all"
-                      placeholder={isSuppliesMode ? 'e.g. Core IT Supply' : 'e.g. Acme Corp'}
+                      placeholder={isSuppliersMode ? 'e.g. Preferred Office Supplies' : 'e.g. Acme Corp'}
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -560,7 +568,9 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
                     />
                   </div>
                   <div className="rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3 text-sm text-blue-700">
-                    {`Contact people are managed in the Address Book module. When this ${singularLabel.toLowerCase()} is linked to a contract, its address-book contacts are linked automatically.`}
+                    {isSuppliersMode
+                      ? 'Supplier records are linked directly to contracts. Capture the supplier name and address here for selection and reporting.'
+                      : `Contact people are managed in the Address Book module. When this ${singularLabel.toLowerCase()} is linked to a contract, its address-book contacts are linked automatically.`}
                   </div>
                 </div>
                 <div className="flex justify-end gap-3 border-t border-slate-100 px-6 py-4">

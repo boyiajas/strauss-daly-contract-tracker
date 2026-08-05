@@ -21,7 +21,7 @@ const navItems = [
   { icon: FileText, label: 'Contracts', path: '/contracts' },
   { icon: ClipboardList, label: 'Tender', path: '/tenders' },
   { icon: Briefcase, label: 'Clients', path: '/clients' },
-  { icon: Briefcase, label: 'Supplies', path: '/supplies' },
+  { icon: Briefcase, label: 'Suppliers', path: '/suppliers' },
   { icon: BookUser, label: 'Address Book', path: '/address-book' },
   { icon: Users, label: 'User Management', path: '/users' },
   { icon: Building2, label: 'Departments', path: '/departments' },

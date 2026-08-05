@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   Bell,
   Calendar,
   Edit2,
+  FileText,
   Mail,
   MoreVertical,
   Phone,
@@ -12,11 +13,13 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { useToast } from '../App';
 import { getCurrentSessionUser } from '../lib/auth';
+import { sendTestNotification } from '../lib/notifications';
 import { createTender, deleteTender, fetchTenders, updateTender } from '../lib/tenders';
 import { cn } from '../lib/utils';
 import { Tender } from '../types';
@@ -51,6 +54,7 @@ const tenderStatusStyles: Record<Tender['status'], string> = {
 export function TenderManagement() {
   const { showToast } = useToast();
   const currentSessionUser = getCurrentSessionUser();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [tenders, setTenders] = useState<Tender[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -58,6 +62,9 @@ export function TenderManagement() {
   const [modalState, setModalState] = useState<TenderModalState | null>(null);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isTestingNotification, setIsTestingNotification] = useState(false);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [removedDocumentPaths, setRemovedDocumentPaths] = useState<string[]>([]);
   const [customDeadline, setCustomDeadline] = useState('');
   const [isAddingDeadline, setIsAddingDeadline] = useState(false);
   const [tenderForm, setTenderForm] = useState<Partial<Tender>>({
@@ -132,6 +139,8 @@ export function TenderManagement() {
       notificationEmails: [''],
       notificationPhones: [''],
     });
+    setSelectedFiles([]);
+    setRemovedDocumentPaths([]);
     setCustomDeadline('');
     setIsAddingDeadline(false);
     setModalState({ mode: 'create' });
@@ -158,6 +167,8 @@ export function TenderManagement() {
       notificationEmail: notificationEmails.find((value) => value.trim()) || undefined,
       notificationPhone: notificationPhones.find((value) => value.trim()) || undefined,
     });
+    setSelectedFiles([]);
+    setRemovedDocumentPaths([]);
     setCustomDeadline('');
     setIsAddingDeadline(false);
     setModalState({ mode: 'edit', tender });
@@ -260,6 +271,79 @@ export function TenderManagement() {
     });
   };
 
+  const handleFileUpload = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleFileSelected = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    if (files.length === 0) return;
+
+    const allowedTypes = [
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/msword',
+      'image/png',
+    ];
+
+    for (const file of files) {
+      if (!allowedTypes.includes(file.type)) {
+        showToast('Upload PDF, DOC, DOCX, or PNG files only.', 'error');
+        event.target.value = '';
+        return;
+      }
+
+      if (file.size > 10 * 1024 * 1024) {
+        showToast('Each document must be 10MB or smaller.', 'error');
+        event.target.value = '';
+        return;
+      }
+    }
+
+    setSelectedFiles((prev) => {
+      const existingKeys = new Set(prev.map((file) => `${file.name}-${file.size}-${file.lastModified}`));
+      const deduped = files.filter((file) => !existingKeys.has(`${file.name}-${file.size}-${file.lastModified}`));
+      return [...prev, ...deduped];
+    });
+    showToast(`${files.length} tender document${files.length === 1 ? '' : 's'} selected for upload.`, 'success');
+    event.target.value = '';
+  };
+
+  const handleRemoveSelectedFile = (index: number) => {
+    setSelectedFiles((prev) => prev.filter((_, fileIndex) => fileIndex !== index));
+  };
+
+  const handleRemoveExistingDocument = (path: string) => {
+    setRemovedDocumentPaths((prev) => (prev.includes(path) ? prev : [...prev, path]));
+    setTenderForm((prev) => ({
+      ...prev,
+      documents: (prev.documents ?? []).filter((document) => document.path !== path),
+    }));
+  };
+
+  const handleTestNotification = async () => {
+    const recipient =
+      ensureContactInputs(tenderForm.notificationEmails, tenderForm.notificationEmail).find((value) => value.trim()) ||
+      currentSessionUser?.email;
+
+    setIsTestingNotification(true);
+    showToast('Sending test notification...');
+
+    try {
+      await sendTestNotification({
+        recipient,
+        subject: tenderForm.name?.trim()
+          ? `Test notification for tender: ${tenderForm.name.trim()}`
+          : 'Test notification for tender draft',
+      });
+      showToast('Test notification sent successfully.', 'success');
+    } catch {
+      showToast('Unable to send test notification.', 'error');
+    } finally {
+      setIsTestingNotification(false);
+    }
+  };
+
   const handleAddDeadline = () => {
     const days = Number(customDeadline);
     if (!Number.isInteger(days) || days <= 0) {
@@ -301,11 +385,11 @@ export function TenderManagement() {
     setIsSaving(true);
     try {
       if (modalState?.mode === 'edit' && modalState.tender) {
-        const updated = await updateTender(modalState.tender.id, tenderForm);
+        const updated = await updateTender(modalState.tender.id, tenderForm, selectedFiles, removedDocumentPaths);
         setTenders((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
         showToast('Tender updated successfully.', 'success');
       } else {
-        const created = await createTender(tenderForm);
+        const created = await createTender(tenderForm, selectedFiles, removedDocumentPaths);
         setTenders((prev) => [...prev, created].sort((a, b) => a.importantDate.localeCompare(b.importantDate)));
         showToast('Tender created successfully.', 'success');
       }
@@ -534,13 +618,103 @@ export function TenderManagement() {
                           placeholder="Capture key tender notes, issuing body, or submission context..."
                         />
                       </div>
+
+                      <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-5">
+                        <div className="flex items-center gap-2">
+                          <FileText size={18} className="text-blue-600" />
+                          <h4 className="font-bold text-slate-900">Tender Documents</h4>
+                        </div>
+                        <div
+                          onClick={handleFileUpload}
+                          className="cursor-pointer rounded-2xl border-2 border-dashed border-slate-200 bg-white px-6 py-8 text-center transition-all hover:border-blue-400 hover:bg-blue-50/30"
+                        >
+                          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+                            <Upload size={24} />
+                          </div>
+                          <p className="text-sm font-bold text-slate-900">
+                            {selectedFiles.length > 0 || tenderForm.documents?.length ? 'Add or replace tender documents' : 'Click to upload'}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">PDF, DOC, DOCX or PNG (max. 10MB each, multiple files supported)</p>
+                          <p className="mt-3 text-xs font-semibold text-blue-600">
+                            {selectedFiles.length > 0
+                              ? `${selectedFiles.length} new document${selectedFiles.length === 1 ? '' : 's'} selected`
+                              : tenderForm.documents?.length
+                                ? `${tenderForm.documents.length} existing document${tenderForm.documents.length === 1 ? '' : 's'} attached`
+                                : 'No document selected yet'}
+                          </p>
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept=".pdf,.doc,.docx,.png"
+                            multiple
+                            className="hidden"
+                            onChange={handleFileSelected}
+                          />
+                        </div>
+                        <div className="space-y-3">
+                          {(tenderForm.documents ?? []).map((document) => (
+                            <div
+                              key={document.path}
+                              className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3"
+                            >
+                              <a
+                                href={`/api/tenders/${modalState.tender?.id}/document?path=${encodeURIComponent(document.path)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="min-w-0 truncate text-sm font-semibold text-blue-700 hover:underline"
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                {document.name}
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveExistingDocument(document.path)}
+                                className="inline-flex items-center justify-center rounded-xl border border-red-100 bg-red-50 p-2.5 text-red-500 transition-colors hover:bg-red-100"
+                                aria-label={`Remove ${document.name}`}
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </div>
+                          ))}
+                          {selectedFiles.map((file, index) => (
+                            <div
+                              key={`${file.name}-${file.size}-${file.lastModified}`}
+                              className="flex items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50/50 px-4 py-3"
+                            >
+                              <span className="min-w-0 truncate text-sm font-semibold text-blue-700">{file.name}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveSelectedFile(index)}
+                                className="inline-flex items-center justify-center rounded-xl border border-red-100 bg-red-50 p-2.5 text-red-500 transition-colors hover:bg-red-100"
+                                aria-label={`Remove ${file.name}`}
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </div>
+                          ))}
+                          {selectedFiles.length === 0 && !(tenderForm.documents?.length) && (
+                            <p className="text-xs text-slate-500">No documents selected yet.</p>
+                          )}
+                        </div>
+                      </div>
                     </div>
 
                     <div className="space-y-5 rounded-2xl border border-slate-200 bg-slate-50/60 p-5">
                       <div>
-                        <div className="flex items-center gap-2">
-                          <AlertCircle size={18} className="text-blue-600" />
-                          <h4 className="font-bold text-slate-900">Reminder Windows</h4>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <AlertCircle size={18} className="text-blue-600" />
+                            <h4 className="font-bold text-slate-900">Reminder Windows</h4>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleTestNotification}
+                            disabled={isTestingNotification}
+                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <Bell size={14} />
+                            {isTestingNotification ? 'Testing...' : 'Test Notification'}
+                          </button>
                         </div>
                         <p className="mt-1 text-xs text-slate-500">Choose when the team should be reminded ahead of the important date.</p>
                       </div>

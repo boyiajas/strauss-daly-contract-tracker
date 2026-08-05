@@ -10,6 +10,8 @@ class Contract extends Model
         'title',
         'party_name',
         'client_id',
+        'supplier_id',
+        'supplier_name',
         'sensitivity_level',
         'assigned_user_id',
         'department_id',
@@ -53,6 +55,11 @@ class Contract extends Model
     public function client()
     {
         return $this->belongsTo(Client::class);
+    }
+
+    public function supplier()
+    {
+        return $this->belongsTo(Supplier::class);
     }
 
     public function assignedUser()

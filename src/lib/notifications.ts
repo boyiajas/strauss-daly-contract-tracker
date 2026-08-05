@@ -113,10 +113,14 @@ export const fetchNotificationLogs = async () => {
   return data.map(mapLogFromApi);
 };
 
-export const sendTestNotification = async () => {
+export const sendTestNotification = async (payload?: { recipient?: string; subject?: string }) => {
   const response = await fetch('/api/notification-logs/test', {
     method: 'POST',
-    headers: { Accept: 'application/json' },
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload ?? {}),
   });
 
   if (!response.ok) {

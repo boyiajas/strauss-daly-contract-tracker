@@ -6,6 +6,8 @@ use App\Models\AuditLog;
 use App\Models\Tender;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\Response;
 
 class TenderController extends Controller
 {
@@ -34,9 +36,14 @@ class TenderController extends Controller
             'notification_phones.*' => ['string', 'max:50'],
             'notification_days' => ['nullable', 'array'],
             'notification_days.*' => ['integer', 'min:1'],
+            'removed_documents' => ['nullable', 'array'],
+            'removed_documents.*' => ['string'],
+            'tender_files' => ['nullable', 'array'],
+            'tender_files.*' => ['file', 'mimes:pdf,doc,docx,png', 'max:10240'],
         ]);
 
         $data = $this->prepareNotificationContacts($data);
+        $data = $this->storeTenderFiles($request, $data);
         $tender = Tender::create($data);
 
         AuditLog::record([
@@ -65,9 +72,14 @@ class TenderController extends Controller
             'notification_phones.*' => ['string', 'max:50'],
             'notification_days' => ['nullable', 'array'],
             'notification_days.*' => ['integer', 'min:1'],
+            'removed_documents' => ['nullable', 'array'],
+            'removed_documents.*' => ['string'],
+            'tender_files' => ['nullable', 'array'],
+            'tender_files.*' => ['file', 'mimes:pdf,doc,docx,png', 'max:10240'],
         ]);
 
         $data = $this->prepareNotificationContacts($data);
+        $data = $this->storeTenderFiles($request, $data, $tender);
         $tender->update($data);
 
         AuditLog::record([
@@ -84,6 +96,7 @@ class TenderController extends Controller
     public function destroy(Request $request, Tender $tender)
     {
         $name = $tender->name;
+        $this->deleteStoredDocuments($tender);
         $tender->delete();
 
         AuditLog::record([
@@ -95,6 +108,29 @@ class TenderController extends Controller
         ]);
 
         return response()->json(['status' => 'deleted']);
+    }
+
+    public function document(Tender $tender)
+    {
+        $requestedPath = request()->query('path');
+        $documents = collect($tender->documents ?? [])
+            ->filter(fn ($document) => !empty($document['name']) && !empty($document['path']))
+            ->values();
+
+        $selectedDocument = $requestedPath
+            ? $documents->first(fn ($document) => $document['path'] === $requestedPath)
+            : $documents->first();
+
+        if (!$selectedDocument || !Storage::disk('public')->exists($selectedDocument['path'])) {
+            abort(Response::HTTP_NOT_FOUND, 'Tender document not found.');
+        }
+
+        return response()->file(
+            Storage::disk('public')->path($selectedDocument['path']),
+            [
+                'Content-Disposition' => 'inline; filename="' . ($selectedDocument['name'] ?? basename($selectedDocument['path'])) . '"',
+            ]
+        );
     }
 
     private function prepareNotificationContacts(array $data): array
@@ -128,5 +164,60 @@ class TenderController extends Controller
                 'notification_phones' => $notificationPhones,
             ]
         );
+    }
+
+    private function storeTenderFiles(Request $request, array $data, ?Tender $tender = null): array
+    {
+        $documents = collect($tender?->documents ?? [])
+            ->filter(fn ($document) => !empty($document['name']) && !empty($document['path']))
+            ->values()
+            ->all();
+
+        $removedDocuments = collect($data['removed_documents'] ?? [])
+            ->map(fn ($path) => trim((string) $path))
+            ->filter()
+            ->values()
+            ->all();
+
+        if (!empty($removedDocuments)) {
+            foreach ($removedDocuments as $path) {
+                Storage::disk('public')->delete($path);
+            }
+
+            $documents = array_values(array_filter(
+                $documents,
+                fn ($document) => !in_array($document['path'], $removedDocuments, true)
+            ));
+        }
+
+        if ($request->hasFile('tender_files')) {
+            foreach ($request->file('tender_files') as $uploadedFile) {
+                $path = $uploadedFile->store('tenders', 'public');
+                $documents[] = [
+                    'name' => $uploadedFile->getClientOriginalName(),
+                    'path' => $path,
+                ];
+            }
+        }
+
+        return array_merge(
+            Arr::except($data, ['tender_files', 'removed_documents']),
+            [
+                'documents' => empty($documents) ? null : $documents,
+            ]
+        );
+    }
+
+    private function deleteStoredDocuments(Tender $tender): void
+    {
+        $documents = collect($tender->documents ?? [])
+            ->map(fn ($document) => is_array($document) ? ($document['path'] ?? null) : null)
+            ->filter()
+            ->unique()
+            ->values();
+
+        foreach ($documents as $path) {
+            Storage::disk('public')->delete($path);
+        }
     }
 }

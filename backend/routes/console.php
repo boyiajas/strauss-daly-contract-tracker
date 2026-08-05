@@ -5,6 +5,7 @@ use App\Models\Contract;
 use App\Models\NotificationLog;
 use App\Models\NotificationSetting;
 use App\Models\Tender;
+use App\Services\NotificationEmailService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Arr;
@@ -16,6 +17,7 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Artisan::command('contracts:send-notifications', function () {
+    $notificationEmailService = app(NotificationEmailService::class);
     $today = Carbon::today();
     $settings = NotificationSetting::query()->with('recipients')->first();
     $channels = [
@@ -37,6 +39,7 @@ Artisan::command('contracts:send-notifications', function () {
         ->get();
 
     $sentCount = 0;
+    $failedEmailCount = 0;
 
     foreach ($contracts as $contract) {
         $endDate = Carbon::parse($contract->end_date)->startOfDay();
@@ -103,9 +106,20 @@ Artisan::command('contracts:send-notifications', function () {
                     ->where('trigger_day', $daysUntil)
                     ->where('type', $type)
                     ->where('recipient', $recipient)
+                    ->where('status', 'Sent')
                     ->exists();
 
                 if ($exists) {
+                    continue;
+                }
+
+                if ($type === 'Email') {
+                    $sent = $notificationEmailService->sendContractReminder($contract, $recipient, $daysUntil);
+                    if ($sent) {
+                        $sentCount++;
+                    } else {
+                        $failedEmailCount++;
+                    }
                     continue;
                 }
 
@@ -131,12 +145,13 @@ Artisan::command('contracts:send-notifications', function () {
         }
     }
 
-    $this->info("Notifications sent: {$sentCount}");
+    $this->info("Notifications recorded: {$sentCount}. Email failures: {$failedEmailCount}");
 })->purpose('Send contract expiration notifications');
 
 Schedule::command('contracts:send-notifications')->dailyAt('08:00');
 
 Artisan::command('tenders:send-notifications', function () {
+    $notificationEmailService = app(NotificationEmailService::class);
     $today = Carbon::today();
     $settings = NotificationSetting::query()->with('recipients')->first();
     $channels = [
@@ -156,6 +171,7 @@ Artisan::command('tenders:send-notifications', function () {
         ->get();
 
     $sentCount = 0;
+    $failedEmailCount = 0;
 
     foreach ($tenders as $tender) {
         $importantDate = Carbon::parse($tender->important_date)->startOfDay();
@@ -218,9 +234,20 @@ Artisan::command('tenders:send-notifications', function () {
                     ->where('type', $type)
                     ->where('recipient', $recipient)
                     ->where('subject', $subject)
+                    ->where('status', 'Sent')
                     ->exists();
 
                 if ($exists) {
+                    continue;
+                }
+
+                if ($type === 'Email') {
+                    $sent = $notificationEmailService->sendTenderReminder($tender, $recipient, $daysUntil);
+                    if ($sent) {
+                        $sentCount++;
+                    } else {
+                        $failedEmailCount++;
+                    }
                     continue;
                 }
 
@@ -245,7 +272,7 @@ Artisan::command('tenders:send-notifications', function () {
         }
     }
 
-    $this->info("Tender notifications sent: {$sentCount}");
+    $this->info("Tender notifications recorded: {$sentCount}. Email failures: {$failedEmailCount}");
 })->purpose('Send tender important date notifications');
 
 Schedule::command('tenders:send-notifications')->dailyAt('08:15');

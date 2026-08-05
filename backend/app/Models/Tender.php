@@ -16,6 +16,7 @@ class Tender extends Model
         'notification_emails',
         'notification_phones',
         'notification_days',
+        'documents',
     ];
 
     protected $casts = [
@@ -23,5 +24,6 @@ class Tender extends Model
         'notification_emails' => 'array',
         'notification_phones' => 'array',
         'notification_days' => 'array',
+        'documents' => 'array',
     ];
 }

@@ -17,13 +17,15 @@ import {
   UserCheck,
   X
 } from 'lucide-react';
-import { Client, Contract, Department, User } from '../types';
+import { Client, Contract, Department, Supplier, User } from '../types';
 import { useToast } from '../App';
 import { createContract, fetchContract, updateContract } from '../lib/contracts';
 import { fetchClients, updateClient } from '../lib/clients';
+import { fetchSuppliers } from '../lib/suppliers';
 import { fetchDepartments } from '../lib/departments';
 import { fetchUsers } from '../lib/users';
 import { getCurrentSessionUser } from '../lib/auth';
+import { sendTestNotification } from '../lib/notifications';
 import {
   categoryOptions,
   contractTypeOptions,
@@ -71,9 +73,11 @@ export function NewContract() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [departmentLoadError, setDepartmentLoadError] = useState<string | null>(null);
   const [clientLoadError, setClientLoadError] = useState<string | null>(null);
+  const [supplierLoadError, setSupplierLoadError] = useState<string | null>(null);
   const [userLoadError, setUserLoadError] = useState<string | null>(null);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [authorisers, setAuthorisers] = useState<User[]>([]);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [removedDocumentPaths, setRemovedDocumentPaths] = useState<string[]>([]);
@@ -83,6 +87,7 @@ export function NewContract() {
   const [isAddingDeadline, setIsAddingDeadline] = useState(false);
   const [isClientDetailsOpen, setIsClientDetailsOpen] = useState(false);
   const [isSavingClientDetails, setIsSavingClientDetails] = useState(false);
+  const [isTestingNotification, setIsTestingNotification] = useState(false);
   const [clientContactsForm, setClientContactsForm] = useState<Array<{ title: string; name: string; email: string; phone: string }>>([]);
   const [newContract, setNewContract] = useState<Partial<Contract>>({
     title: '',
@@ -132,6 +137,17 @@ export function NewContract() {
       .catch(() => {
         if (!isActive) return;
         setClientLoadError('Unable to load clients.');
+      });
+
+    fetchSuppliers()
+      .then((data) => {
+        if (!isActive) return;
+        setSuppliers(data);
+        setSupplierLoadError(null);
+      })
+      .catch(() => {
+        if (!isActive) return;
+        setSupplierLoadError('Unable to load suppliers.');
       });
 
     fetchUsers()
@@ -425,6 +441,30 @@ export function NewContract() {
     });
   };
 
+  const handleTestNotification = async () => {
+    const recipient =
+      ensureContactInputs(newContract.notificationEmails, newContract.notificationEmail).find((value) => value.trim()) ||
+      newContract.assignedToUserEmail ||
+      currentSessionUser?.email;
+
+    setIsTestingNotification(true);
+    showToast('Sending test notification...');
+
+    try {
+      await sendTestNotification({
+        recipient,
+        subject: newContract.title?.trim()
+          ? `Test notification for contract: ${newContract.title.trim()}`
+          : 'Test notification for contract draft',
+      });
+      showToast('Test notification sent successfully.', 'success');
+    } catch {
+      showToast('Unable to send test notification.', 'error');
+    } finally {
+      setIsTestingNotification(false);
+    }
+  };
+
   const handleNotificationPhoneChange = (index: number, value: string) => {
     setNewContract((prev) => {
       const notificationPhones = [...ensureContactInputs(prev.notificationPhones, prev.notificationPhone)];
@@ -566,6 +606,11 @@ export function NewContract() {
           {clientLoadError}
         </div>
       )}
+      {supplierLoadError && (
+        <div className="bg-red-50 border border-red-100 text-red-600 text-sm px-4 py-3 rounded-xl">
+          {supplierLoadError}
+        </div>
+      )}
       {userLoadError && (
         <div className="bg-red-50 border border-red-100 text-red-600 text-sm px-4 py-3 rounded-xl">
           {userLoadError}
@@ -655,6 +700,36 @@ export function NewContract() {
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Supplier</label>
+                <div className="space-y-2">
+                  <select
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all"
+                    value={newContract.supplierId ?? ''}
+                    onChange={(e) => {
+                      const nextSupplier = suppliers.find((supplier) => supplier.id === e.target.value);
+                      setNewContract({
+                        ...newContract,
+                        supplierId: e.target.value || undefined,
+                        supplierName: nextSupplier?.name ?? undefined,
+                        supplier: nextSupplier,
+                      });
+                    }}
+                    disabled={isLoading || suppliers.length === 0}
+                  >
+                    <option value="">Select supplier</option>
+                    {suppliers.map((supplier) => (
+                      <option key={supplier.id} value={supplier.id}>
+                        {supplier.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[10px] text-slate-400 font-medium">
+                    Link the supplier record when the contract is tied to a specific vendor or service provider.
+                  </p>
                 </div>
               </div>
 
@@ -958,9 +1033,20 @@ export function NewContract() {
               <h3 className="font-bold text-slate-900">Notifications</h3>
             </div>
             
-            <div className="space-y-6">
-              <div className="space-y-3">
-                <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Alert Deadlines</label>
+              <div className="space-y-6">
+                <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Alert Deadlines</label>
+                  <button
+                    type="button"
+                    onClick={handleTestNotification}
+                    disabled={isLoading || isTestingNotification}
+                    className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Bell size={14} />
+                    {isTestingNotification ? 'Testing...' : 'Test Notification'}
+                  </button>
+                </div>
                 <div className="space-y-2">
                   {alertDeadlineOptions.map((days) => {
                     const label = `${days} ${days === 1 ? 'Day' : 'Days'} Before Expiry`;
