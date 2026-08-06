@@ -11,13 +11,24 @@ export default defineConfig(({mode}) => {
   const backendEnv = fs.existsSync(backendEnvPath)
     ? dotenv.parse(fs.readFileSync(backendEnvPath))
     : {};
+  const stripWrappingQuotes = (value?: string) => value?.replace(/^"|"$/g, '');
+  const resolveEnvReference = (value?: string) => {
+    const normalized = stripWrappingQuotes(value);
+    const match = normalized?.match(/^\$\{([A-Z0-9_]+)\}$/);
+    if (!match) {
+      return normalized;
+    }
+
+    const referencedKey = match[1];
+    return stripWrappingQuotes(backendEnv[referencedKey]) || normalized;
+  };
   const apiTarget = env.VITE_API_URL || 'http://localhost:8000';
   const outDir = env.VITE_OUT_DIR || 'dist';
   const isLaravelOut = outDir.replace(/\\/g, '/').startsWith('backend/public');
   const appTitle =
     env.VITE_APP_NAME ||
-    backendEnv.VITE_APP_NAME?.replace(/^"|"$/g, '') ||
-    backendEnv.APP_NAME?.replace(/^"|"$/g, '') ||
+    resolveEnvReference(backendEnv.VITE_APP_NAME) ||
+    stripWrappingQuotes(backendEnv.APP_NAME) ||
     'Strauss Daly Contract Management';
   return {
     plugins: [
