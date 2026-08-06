@@ -68,8 +68,16 @@ class NotificationEmailService
         );
     }
 
-    public function sendTestEmail(string $recipient, string $subject = 'Test notification'): NotificationLog
+    public function sendTestEmail(
+        string $recipient,
+        string $subject = 'Test notification',
+        ?string $actionPath = null,
+        ?string $actionLabel = null,
+    ): NotificationLog
     {
+        $resolvedActionPath = $actionPath ?: '/notifications';
+        $resolvedActionLabel = $actionLabel ?: 'Open Notifications';
+
         return $this->sendAndLog(
             recipient: $recipient,
             subject: $subject,
@@ -82,8 +90,8 @@ class NotificationEmailService
                 'Application' => config('app.name'),
                 'Environment' => config('app.env'),
             ],
-            actionUrl: $this->frontendUrl('/notifications'),
-            actionLabel: 'Open Notifications',
+            actionUrl: $this->frontendUrl($resolvedActionPath),
+            actionLabel: $resolvedActionLabel,
             contractId: null,
             triggerDay: null,
             auditAction: 'Sent Test Notification',

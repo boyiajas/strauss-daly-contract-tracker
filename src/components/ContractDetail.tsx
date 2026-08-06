@@ -155,6 +155,8 @@ export function ContractDetail() {
       await sendTestNotification({
         recipient,
         subject: `Test notification for contract: ${contract.title}`,
+        actionPath: `/contracts/${contract.id}`,
+        actionLabel: 'Open Contract',
       });
       showToast('Test notification sent successfully.', 'success');
     } catch {

@@ -456,6 +456,8 @@ export function NewContract() {
         subject: newContract.title?.trim()
           ? `Test notification for contract: ${newContract.title.trim()}`
           : 'Test notification for contract draft',
+        actionPath: isEditMode && contractId ? `/contracts/${contractId}` : '/contracts/new',
+        actionLabel: isEditMode && contractId ? 'Open Contract' : 'Open Contract Draft',
       });
       showToast('Test notification sent successfully.', 'success');
     } catch {

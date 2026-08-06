@@ -40,6 +40,8 @@ class NotificationLogController extends Controller
         $validated = $request->validate([
             'recipient' => ['nullable', 'string', 'max:255'],
             'subject' => ['nullable', 'string', 'max:255'],
+            'action_path' => ['nullable', 'string', 'max:255'],
+            'action_label' => ['nullable', 'string', 'max:255'],
         ]);
 
         $settings = NotificationSetting::query()->with('recipients')->first();
@@ -54,7 +56,12 @@ class NotificationLogController extends Controller
         }
         $recipient = $recipient ?? $fallbackRecipient;
         $subject = $validated['subject'] ?? 'Test notification';
-        $log = $notificationEmailService->sendTestEmail($recipient, $subject);
+        $log = $notificationEmailService->sendTestEmail(
+            recipient: $recipient,
+            subject: $subject,
+            actionPath: $validated['action_path'] ?? null,
+            actionLabel: $validated['action_label'] ?? null,
+        );
 
         if ($log->status !== 'Sent') {
             return response()->json([

@@ -335,6 +335,8 @@ export function TenderManagement() {
         subject: tenderForm.name?.trim()
           ? `Test notification for tender: ${tenderForm.name.trim()}`
           : 'Test notification for tender draft',
+        actionPath: '/tenders',
+        actionLabel: 'Open Tender',
       });
       showToast('Test notification sent successfully.', 'success');
     } catch {
