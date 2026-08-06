@@ -53,6 +53,8 @@ export function UserList() {
   const [roleFilter, setRoleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('');
+  const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [bulkAction, setBulkAction] = useState('');
 
   useEffect(() => {
     let isActive = true;
@@ -103,6 +105,24 @@ export function UserList() {
       return matchesSearch && matchesRole && matchesStatus && matchesDepartment;
     });
   }, [departmentFilter, roleFilter, searchQuery, statusFilter, users]);
+
+  useEffect(() => {
+    setSelectedUserIds((prev) => prev.filter((id) => users.some((user) => user.id === id)));
+  }, [users]);
+
+  const allVisibleSelected = filteredUsers.length > 0 && filteredUsers.every((user) => selectedUserIds.includes(user.id));
+
+  const toggleUserSelection = (userId: string) => {
+    setSelectedUserIds((prev) => (prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]));
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedUserIds((prev) =>
+      allVisibleSelected
+        ? prev.filter((id) => !filteredUsers.some((user) => user.id === id))
+        : Array.from(new Set([...prev, ...filteredUsers.map((user) => user.id)]))
+    );
+  };
 
   const normalizeUserKey = (value: string) => value.trim().toLowerCase();
 
@@ -254,6 +274,38 @@ export function UserList() {
     }
   };
 
+  const handleApplyBulkAction = async () => {
+    if (!bulkAction || selectedUserIds.length === 0) {
+      showToast('Select at least one user and choose an action.', 'error');
+      return;
+    }
+
+    const selectedUsers = users.filter((user) => selectedUserIds.includes(user.id));
+
+    try {
+      if (bulkAction === 'activate' || bulkAction === 'deactivate') {
+        const nextStatus: User['status'] = bulkAction === 'activate' ? 'Active' : 'Inactive';
+        const updatedUsers = await Promise.all(
+          selectedUsers.map((user) => updateUser(user.id, { status: nextStatus }))
+        );
+        const updatedMap = new Map(updatedUsers.map((user) => [user.id, user]));
+        setUsers((prev) => prev.map((user) => updatedMap.get(user.id) ?? user));
+        showToast(`${updatedUsers.length} user${updatedUsers.length === 1 ? '' : 's'} updated.`, 'success');
+      } else if (bulkAction === 'delete') {
+        await Promise.all(selectedUsers.map((user) => deleteUser(user.id)));
+        const selectedIdSet = new Set(selectedUserIds);
+        setUsers((prev) => prev.filter((user) => !selectedIdSet.has(user.id)));
+        showToast(`${selectedUsers.length} user${selectedUsers.length === 1 ? '' : 's'} deleted.`, 'success');
+      }
+
+      setSelectedUserIds([]);
+      setBulkAction('');
+      setActiveMenu(null);
+    } catch {
+      showToast('Unable to apply the selected bulk action.', 'error');
+    }
+  };
+
   const emptyMessage = isLoading
     ? 'Loading users...'
     : loadError
@@ -313,6 +365,32 @@ export function UserList() {
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        {selectedUserIds.length > 0 && (
+          <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-blue-50/60 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm font-semibold text-blue-900">
+              {selectedUserIds.length} user{selectedUserIds.length === 1 ? '' : 's'} selected
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <select
+                value={bulkAction}
+                onChange={(event) => setBulkAction(event.target.value)}
+                className="px-4 py-2.5 bg-white border border-blue-100 rounded-xl text-sm text-slate-700 focus:ring-2 focus:ring-blue-600/20 outline-none"
+              >
+                <option value="">Apply action</option>
+                <option value="activate">Activate selected</option>
+                <option value="deactivate">Deactivate selected</option>
+                <option value="delete">Delete selected</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void handleApplyBulkAction()}
+                className="px-4 py-2 rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        )}
         {isFilterOpen && (
           <div className="px-4 sm:px-6 py-4 border-b border-slate-100 bg-slate-50/60">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -393,6 +471,15 @@ export function UserList() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/50 border-b border-slate-200">
+                <th className="px-6 py-4">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAllVisible}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    aria-label="Select all visible users"
+                  />
+                </th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">User</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Department</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Role</th>
@@ -403,7 +490,7 @@ export function UserList() {
             <tbody className="divide-y divide-slate-100">
               {emptyMessage ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={6} className="px-6 py-10 text-center text-sm text-slate-500">
                     {emptyMessage}
                   </td>
                 </tr>
@@ -412,6 +499,15 @@ export function UserList() {
                   const Icon = roleIcons[user.role];
                   return (
                     <tr key={user.id} className="hover:bg-slate-50/60 transition-colors">
+                      <td className="px-6 py-4">
+                        <input
+                          type="checkbox"
+                          checked={selectedUserIds.includes(user.id)}
+                          onChange={() => toggleUserSelection(user.id)}
+                          className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                          aria-label={`Select ${user.name}`}
+                        />
+                      </td>
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center text-slate-600 font-bold text-sm">

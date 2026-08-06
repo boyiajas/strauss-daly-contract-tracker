@@ -67,6 +67,8 @@ export function TenderManagement() {
   const [removedDocumentPaths, setRemovedDocumentPaths] = useState<string[]>([]);
   const [customDeadline, setCustomDeadline] = useState('');
   const [isAddingDeadline, setIsAddingDeadline] = useState(false);
+  const [selectedTenderIds, setSelectedTenderIds] = useState<string[]>([]);
+  const [bulkAction, setBulkAction] = useState('');
   const [tenderForm, setTenderForm] = useState<Partial<Tender>>({
     name: '',
     importantDate: '',
@@ -118,6 +120,25 @@ export function TenderManagement() {
         .includes(normalized)
     );
   }, [searchQuery, tenders]);
+
+  useEffect(() => {
+    setSelectedTenderIds((prev) => prev.filter((id) => tenders.some((tender) => tender.id === id)));
+  }, [tenders]);
+
+  const allVisibleSelected =
+    filteredTenders.length > 0 && filteredTenders.every((tender) => selectedTenderIds.includes(tender.id));
+
+  const toggleTenderSelection = (tenderId: string) => {
+    setSelectedTenderIds((prev) => (prev.includes(tenderId) ? prev.filter((id) => id !== tenderId) : [...prev, tenderId]));
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedTenderIds((prev) =>
+      allVisibleSelected
+        ? prev.filter((id) => !filteredTenders.some((tender) => tender.id === id))
+        : Array.from(new Set([...prev, ...filteredTenders.map((tender) => tender.id)]))
+    );
+  };
 
   const emptyMessage = isLoading
     ? 'Loading tenders...'
@@ -415,6 +436,37 @@ export function TenderManagement() {
     }
   };
 
+  const handleApplyBulkAction = async () => {
+    if (!bulkAction || selectedTenderIds.length === 0) {
+      showToast('Select at least one tender and choose an action.', 'error');
+      return;
+    }
+
+    const selectedTenders = tenders.filter((tender) => selectedTenderIds.includes(tender.id));
+
+    try {
+      if (bulkAction === 'close') {
+        const updatedTenders = await Promise.all(
+          selectedTenders.map((tender) => updateTender(tender.id, { ...tender, status: 'Closed' }))
+        );
+        const updatedMap = new Map(updatedTenders.map((tender) => [tender.id, tender]));
+        setTenders((prev) => prev.map((tender) => updatedMap.get(tender.id) ?? tender));
+        showToast(`${updatedTenders.length} tender${updatedTenders.length === 1 ? '' : 's'} closed.`, 'success');
+      } else if (bulkAction === 'delete') {
+        await Promise.all(selectedTenders.map((tender) => deleteTender(tender.id)));
+        const selectedIdSet = new Set(selectedTenderIds);
+        setTenders((prev) => prev.filter((tender) => !selectedIdSet.has(tender.id)));
+        showToast(`${selectedTenders.length} tender${selectedTenders.length === 1 ? '' : 's'} deleted.`, 'success');
+      }
+
+      setSelectedTenderIds([]);
+      setBulkAction('');
+      setActiveMenu(null);
+    } catch {
+      showToast('Unable to apply the selected bulk action.', 'error');
+    }
+  };
+
   const getDueLabel = (importantDate: string) => {
     const days = differenceInCalendarDays(parseISO(importantDate), new Date());
     if (Number.isNaN(days)) return 'Date unavailable';
@@ -440,6 +492,31 @@ export function TenderManagement() {
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        {selectedTenderIds.length > 0 && (
+          <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-blue-50/60 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm font-semibold text-blue-900">
+              {selectedTenderIds.length} tender{selectedTenderIds.length === 1 ? '' : 's'} selected
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <select
+                value={bulkAction}
+                onChange={(event) => setBulkAction(event.target.value)}
+                className="px-4 py-2.5 bg-white border border-blue-100 rounded-xl text-sm text-slate-700 focus:ring-2 focus:ring-blue-600/20 outline-none"
+              >
+                <option value="">Apply action</option>
+                <option value="close">Close selected</option>
+                <option value="delete">Delete selected</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void handleApplyBulkAction()}
+                className="px-4 py-2 rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        )}
         <div className="p-4 border-b border-slate-100">
           <div className="relative max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
@@ -457,6 +534,15 @@ export function TenderManagement() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/50 border-b border-slate-200">
+                <th className="px-6 py-4">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAllVisible}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    aria-label="Select all visible tenders"
+                  />
+                </th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Tender Details</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Important Date</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Reminder Windows</th>
@@ -468,13 +554,22 @@ export function TenderManagement() {
             <tbody className="divide-y divide-slate-100">
               {emptyMessage ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={7} className="px-6 py-10 text-center text-sm text-slate-500">
                     {emptyMessage}
                   </td>
                 </tr>
               ) : (
                 filteredTenders.map((tender) => (
                   <tr key={tender.id} className="hover:bg-slate-50/60 transition-colors">
+                    <td className="px-6 py-4">
+                      <input
+                        type="checkbox"
+                        checked={selectedTenderIds.includes(tender.id)}
+                        onChange={() => toggleTenderSelection(tender.id)}
+                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        aria-label={`Select ${tender.name}`}
+                      />
+                    </td>
                     <td className="px-6 py-4">
                       <div className="space-y-1">
                         <p className="text-sm font-bold text-slate-900">{tender.name}</p>

@@ -56,6 +56,8 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
   const [contractLinkFilter, setContractLinkFilter] = useState('');
   const [activeContractFilter, setActiveContractFilter] = useState('');
   const [reviewDateFilter, setReviewDateFilter] = useState('');
+  const [selectedClientIds, setSelectedClientIds] = useState<string[]>([]);
+  const [bulkAction, setBulkAction] = useState('');
 
   const isSuppliersMode = mode === 'suppliers';
   const pageTitle = isSuppliersMode ? 'Suppliers' : 'Clients';
@@ -131,6 +133,24 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
   }, [activeContractFilter, clientSummaries, contractLinkFilter, reviewDateFilter, searchQuery]);
 
   const clientsById = useMemo(() => new Map(clients.map((client) => [client.id, client])), [clients]);
+  const allVisibleSelected =
+    filteredClients.length > 0 && filteredClients.every((client) => selectedClientIds.includes(client.id));
+
+  useEffect(() => {
+    setSelectedClientIds((prev) => prev.filter((id) => clientSummaries.some((client) => client.id === id)));
+  }, [clientSummaries]);
+
+  const toggleClientSelection = (clientId: string) => {
+    setSelectedClientIds((prev) => (prev.includes(clientId) ? prev.filter((id) => id !== clientId) : [...prev, clientId]));
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedClientIds((prev) =>
+      allVisibleSelected
+        ? prev.filter((id) => !filteredClients.some((client) => client.id === id))
+        : Array.from(new Set([...prev, ...filteredClients.map((client) => client.id)]))
+    );
+  };
 
   const normalizeClientKey = (value: string) => value.trim().toLowerCase();
 
@@ -322,6 +342,42 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
     }
   };
 
+  const handleApplyBulkAction = async () => {
+    if (!bulkAction || selectedClientIds.length === 0) {
+      showToast(`Select at least one ${singularLabel.toLowerCase()} and choose an action.`, 'error');
+      return;
+    }
+
+    if (bulkAction !== 'delete') {
+      return;
+    }
+
+    const selectedSummaries = clientSummaries.filter((client) => selectedClientIds.includes(client.id));
+    const deletable = selectedSummaries.filter((client) => client.contractCount === 0);
+    const blocked = selectedSummaries.length - deletable.length;
+
+    if (deletable.length === 0) {
+      showToast(`${singularLabel}s with linked contracts cannot be deleted.`, 'error');
+      return;
+    }
+
+    try {
+      await Promise.all(
+        deletable.map((client) => (isSuppliersMode ? deleteSupplier(client.id) : deleteClient(client.id)))
+      );
+      const deletedIds = new Set(deletable.map((client) => client.id));
+      setClients((prev) => prev.filter((client) => !deletedIds.has(client.id)));
+      setSelectedClientIds((prev) => prev.filter((id) => !deletedIds.has(id)));
+      setBulkAction('');
+      showToast(
+        `${deletable.length} ${singularLabel.toLowerCase()}${deletable.length === 1 ? '' : 's'} deleted${blocked > 0 ? `, ${blocked} skipped because they have linked contracts` : ''}.`,
+        'success'
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : `Unable to delete selected ${pageTitle.toLowerCase()}.`, 'error');
+    }
+  };
+
   return (
     <div className="p-4 sm:p-8 space-y-6 animate-in slide-in-from-bottom-4 duration-500">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -371,6 +427,31 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        {selectedClientIds.length > 0 && (
+          <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-blue-50/60 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm font-semibold text-blue-900">
+              {selectedClientIds.length} {singularLabel.toLowerCase()}
+              {selectedClientIds.length === 1 ? '' : 's'} selected
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <select
+                value={bulkAction}
+                onChange={(event) => setBulkAction(event.target.value)}
+                className="px-4 py-2.5 bg-white border border-blue-100 rounded-xl text-sm text-slate-700 focus:ring-2 focus:ring-blue-600/20 outline-none"
+              >
+                <option value="">Apply action</option>
+                <option value="delete">Delete selected</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void handleApplyBulkAction()}
+                className="px-4 py-2 rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        )}
         {isFilterOpen && (
           <div className="px-4 sm:px-6 py-4 border-b border-slate-100 bg-slate-50/60">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -447,6 +528,15 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/50 border-b border-slate-200">
+                <th className="px-6 py-4">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAllVisible}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    aria-label={`Select all visible ${pageTitle.toLowerCase()}`}
+                  />
+                </th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">{singularLabel}</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Contracts</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Active</th>
@@ -458,13 +548,22 @@ export function ClientManagement({ mode = 'clients' }: ClientManagementProps) {
             <tbody className="divide-y divide-slate-100">
               {tableMessage ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={7} className="px-6 py-10 text-center text-sm text-slate-500">
                     {tableMessage}
                   </td>
                 </tr>
               ) : (
                 filteredClients.map((client) => (
                   <tr key={client.id} className="hover:bg-slate-50/60 transition-colors">
+                    <td className="px-6 py-4">
+                      <input
+                        type="checkbox"
+                        checked={selectedClientIds.includes(client.id)}
+                        onChange={() => toggleClientSelection(client.id)}
+                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        aria-label={`Select ${client.name}`}
+                      />
+                    </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center">

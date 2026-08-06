@@ -67,6 +67,8 @@ export function ContractList() {
   const [isImporting, setIsImporting] = useState(false);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
+  const [selectedContractIds, setSelectedContractIds] = useState<string[]>([]);
+  const [bulkAction, setBulkAction] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const currentUserRole = getCurrentUserRole();
   const userCanAuthorise = canAuthoriseContracts(currentUserRole);
@@ -209,6 +211,27 @@ export function ContractList() {
       }
     });
   }, [categoryFilter, contracts, dashboardFilter, departmentFilter, durationFilter, searchQuery, statusFilter]);
+
+  useEffect(() => {
+    setSelectedContractIds((prev) => prev.filter((id) => contracts.some((contract) => contract.id === id)));
+  }, [contracts]);
+
+  const allVisibleSelected =
+    filteredContracts.length > 0 && filteredContracts.every((contract) => selectedContractIds.includes(contract.id));
+
+  const toggleContractSelection = (contractId: string) => {
+    setSelectedContractIds((prev) =>
+      prev.includes(contractId) ? prev.filter((id) => id !== contractId) : [...prev, contractId]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedContractIds((prev) =>
+      allVisibleSelected
+        ? prev.filter((id) => !filteredContracts.some((contract) => contract.id === id))
+        : Array.from(new Set([...prev, ...filteredContracts.map((contract) => contract.id)]))
+    );
+  };
 
   const closeMenu = useCallback(() => {
     setActiveMenu(null);
@@ -496,6 +519,69 @@ export function ContractList() {
     }
   };
 
+  const handleApplyBulkAction = async () => {
+    if (!bulkAction || selectedContractIds.length === 0) {
+      showToast('Select at least one contract and choose an action.', 'error');
+      return;
+    }
+
+    const selectedContracts = contracts.filter((contract) => selectedContractIds.includes(contract.id));
+
+    try {
+      if (bulkAction === 'approve') {
+        const approvableContracts = selectedContracts.filter((contract) => contract.status === 'Pending Approval');
+        const skipped = selectedContracts.length - approvableContracts.length;
+
+        if (approvableContracts.length === 0) {
+          showToast('Only contracts in Pending Approval can be approved.', 'error');
+          return;
+        }
+
+        const updatedContracts = await Promise.all(approvableContracts.map((contract) => approveContract(contract.id)));
+        const updatedMap = new Map(updatedContracts.map((contract) => [contract.id, contract]));
+        setContracts((prev) => prev.map((contract) => updatedMap.get(contract.id) ?? contract));
+        showToast(
+          `${updatedContracts.length} contract${updatedContracts.length === 1 ? '' : 's'} approved${skipped > 0 ? `, ${skipped} skipped` : ''}.`,
+          'success'
+        );
+      } else if (bulkAction === 'pending-approval') {
+        const pendingApprovalContracts = selectedContracts.filter((contract) => contract.status !== 'Pending Approval');
+        const skipped = selectedContracts.length - pendingApprovalContracts.length;
+
+        if (pendingApprovalContracts.length === 0) {
+          showToast('The selected contracts are already in Pending Approval.', 'error');
+          return;
+        }
+
+        const updatedContracts = await Promise.all(
+          pendingApprovalContracts.map((contract) =>
+            updateContract(contract.id, {
+              ...contract,
+              status: 'Pending Approval',
+            })
+          )
+        );
+        const updatedMap = new Map(updatedContracts.map((contract) => [contract.id, contract]));
+        setContracts((prev) => prev.map((contract) => updatedMap.get(contract.id) ?? contract));
+        showToast(
+          `${updatedContracts.length} contract${updatedContracts.length === 1 ? '' : 's'} moved to Pending Approval${skipped > 0 ? `, ${skipped} skipped` : ''}.`,
+          'success'
+        );
+      } else if (bulkAction === 'delete') {
+        await Promise.all(selectedContracts.map((contract) => deleteContract(contract.id)));
+        const selectedIdSet = new Set(selectedContractIds);
+        setContracts((prev) => prev.filter((contract) => !selectedIdSet.has(contract.id)));
+        showToast(`${selectedContracts.length} contract${selectedContracts.length === 1 ? '' : 's'} deleted.`, 'success');
+      }
+
+      setSelectedContractIds([]);
+      setBulkAction('');
+      closeMenu();
+    } catch {
+      showToast('Unable to apply the selected bulk action.', 'error');
+    }
+  };
+
   const handleMenuToggle = (id: string, event: React.MouseEvent<HTMLButtonElement>) => {
     if (activeMenu === id) {
       closeMenu();
@@ -606,6 +692,32 @@ export function ContractList() {
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-visible relative">
+        {selectedContractIds.length > 0 && (
+          <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-blue-50/60 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm font-semibold text-blue-900">
+              {selectedContractIds.length} contract{selectedContractIds.length === 1 ? '' : 's'} selected
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <select
+                value={bulkAction}
+                onChange={(event) => setBulkAction(event.target.value)}
+                className="px-4 py-2.5 bg-white border border-blue-100 rounded-xl text-sm text-slate-700 focus:ring-2 focus:ring-blue-600/20 outline-none"
+              >
+                <option value="">Apply action</option>
+                <option value="pending-approval">Move to Pending Approval</option>
+                {userCanAuthorise && <option value="approve">Approve selected</option>}
+                <option value="delete">Delete selected</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void handleApplyBulkAction()}
+                className="px-4 py-2 rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        )}
         {isFilterOpen && (
           <div className="px-4 sm:px-6 py-4 border-b border-slate-100 bg-slate-50/60">
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -777,6 +889,15 @@ export function ContractList() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/50 border-b border-slate-200">
+                <th className="px-6 py-4">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAllVisible}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    aria-label="Select all visible contracts"
+                  />
+                </th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Contract Details</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Client / Suppliers</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Duration</th>
@@ -788,7 +909,7 @@ export function ContractList() {
             <tbody className="divide-y divide-slate-100">
               {tableMessage ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={7} className="px-6 py-10 text-center text-sm text-slate-500">
                     {tableMessage}
                   </td>
                 </tr>
@@ -806,6 +927,19 @@ export function ContractList() {
                     tabIndex={0}
                     className="cursor-pointer hover:bg-slate-50/50 transition-colors group focus:outline-none focus:bg-slate-50/70"
                   >
+                    <td
+                      className="px-6 py-4"
+                      onClick={(event) => event.stopPropagation()}
+                      onKeyDown={(event) => event.stopPropagation()}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedContractIds.includes(contract.id)}
+                        onChange={() => toggleContractSelection(contract.id)}
+                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        aria-label={`Select ${contract.title}`}
+                      />
+                    </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center">

@@ -38,6 +38,8 @@ export function AddressBook() {
   const [clientFilter, setClientFilter] = useState('');
   const [titleFilter, setTitleFilter] = useState('');
   const [channelFilter, setChannelFilter] = useState('');
+  const [selectedEntryIds, setSelectedEntryIds] = useState<string[]>([]);
+  const [bulkAction, setBulkAction] = useState('');
 
   const loadClients = useCallback(async () => {
     setIsLoading(true);
@@ -123,6 +125,24 @@ export function AddressBook() {
   const normalizeClientKey = (value: string) => value.trim().toLowerCase();
 
   const normalizeContactKey = (value: string) => value.trim().toLowerCase();
+  const allVisibleSelected =
+    filteredEntries.length > 0 && filteredEntries.every((entry) => selectedEntryIds.includes(entry.id));
+
+  useEffect(() => {
+    setSelectedEntryIds((prev) => prev.filter((id) => entries.some((entry) => entry.id === id)));
+  }, [entries]);
+
+  const toggleEntrySelection = (entryId: string) => {
+    setSelectedEntryIds((prev) => (prev.includes(entryId) ? prev.filter((id) => id !== entryId) : [...prev, entryId]));
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedEntryIds((prev) =>
+      allVisibleSelected
+        ? prev.filter((id) => !filteredEntries.some((entry) => entry.id === id))
+        : Array.from(new Set([...prev, ...filteredEntries.map((entry) => entry.id)]))
+    );
+  };
 
   const openCreateModal = () => {
     setSelectedClientId(clients[0]?.id ?? '');
@@ -200,6 +220,46 @@ export function AddressBook() {
       showToast('Address book contact removed successfully.', 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Unable to remove contact.', 'error');
+    }
+  };
+
+  const handleApplyBulkAction = async () => {
+    if (!bulkAction || selectedEntryIds.length === 0) {
+      showToast('Select at least one contact and choose an action.', 'error');
+      return;
+    }
+
+    if (bulkAction !== 'delete') {
+      return;
+    }
+
+    const selectedEntries = entries.filter((entry) => selectedEntryIds.includes(entry.id));
+    const entriesByClient = selectedEntries.reduce<Record<string, AddressBookEntry[]>>((acc, entry) => {
+      acc[entry.clientId] = [...(acc[entry.clientId] ?? []), entry];
+      return acc;
+    }, {});
+
+    try {
+      const updatedClients = await Promise.all(
+        Object.entries(entriesByClient).map(async ([clientId, clientEntries]) => {
+          const client = clients.find((item) => item.id === clientId);
+          if (!client) return null;
+
+          const indexesToRemove = new Set(clientEntries.map((entry) => entry.contactIndex));
+          return updateClient(client.id, {
+            ...client,
+            contacts: (client.contacts ?? []).filter((_, index) => !indexesToRemove.has(index)),
+          });
+        })
+      );
+
+      const updatedMap = new Map(updatedClients.filter(Boolean).map((client) => [client!.id, client!]));
+      setClients((prev) => prev.map((client) => updatedMap.get(client.id) ?? client));
+      setSelectedEntryIds([]);
+      setBulkAction('');
+      showToast(`${selectedEntries.length} contact${selectedEntries.length === 1 ? '' : 's'} removed.`, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to remove selected contacts.', 'error');
     }
   };
 
@@ -426,6 +486,30 @@ export function AddressBook() {
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        {selectedEntryIds.length > 0 && (
+          <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-blue-50/60 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm font-semibold text-blue-900">
+              {selectedEntryIds.length} contact{selectedEntryIds.length === 1 ? '' : 's'} selected
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <select
+                value={bulkAction}
+                onChange={(event) => setBulkAction(event.target.value)}
+                className="px-4 py-2.5 bg-white border border-blue-100 rounded-xl text-sm text-slate-700 focus:ring-2 focus:ring-blue-600/20 outline-none"
+              >
+                <option value="">Apply action</option>
+                <option value="delete">Delete selected</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void handleApplyBulkAction()}
+                className="px-4 py-2 rounded-xl bg-blue-600 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        )}
         {isFilterOpen && (
           <div className="px-4 sm:px-6 py-4 border-b border-slate-100 bg-slate-50/60">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -511,6 +595,15 @@ export function AddressBook() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/50 border-b border-slate-200">
+                <th className="px-6 py-4">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAllVisible}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    aria-label="Select all visible contacts"
+                  />
+                </th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Contact Person</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Title</th>
                 <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Client</th>
@@ -523,13 +616,22 @@ export function AddressBook() {
             <tbody className="divide-y divide-slate-100">
               {tableMessage ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={8} className="px-6 py-10 text-center text-sm text-slate-500">
                     {tableMessage}
                   </td>
                 </tr>
               ) : (
                 filteredEntries.map((entry) => (
                   <tr key={entry.id} className="hover:bg-slate-50/60 transition-colors">
+                    <td className="px-6 py-4">
+                      <input
+                        type="checkbox"
+                        checked={selectedEntryIds.includes(entry.id)}
+                        onChange={() => toggleEntrySelection(entry.id)}
+                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        aria-label={`Select ${entry.contact.name}`}
+                      />
+                    </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center">
