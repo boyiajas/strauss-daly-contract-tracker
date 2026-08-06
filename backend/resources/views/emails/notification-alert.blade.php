@@ -17,6 +17,8 @@
         </tr>
         <tr>
             <td style="padding:28px;">
+                <p style="margin:0 0 18px;font-size:15px;line-height:1.7;color:#334155;">Dear Recipient,</p>
+
                 @foreach ($bodyLines as $line)
                     <p style="margin:0 0 14px;font-size:15px;line-height:1.7;color:#334155;">{{ $line }}</p>
                 @endforeach
@@ -39,6 +41,8 @@
                         </a>
                     </p>
                 @endif
+
+                <p style="margin:28px 0 0;font-size:15px;line-height:1.7;color:#334155;">Kind regards,<br>Strauss Daly Contract Management System</p>
             </td>
         </tr>
     </table>

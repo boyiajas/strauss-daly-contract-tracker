@@ -15,26 +15,36 @@ class NotificationEmailService
 {
     public function sendContractReminder(Contract $contract, string $recipient, int $daysUntil): bool
     {
-        $subject = sprintf('Contract expiring in %d days: %s', $daysUntil, $contract->title);
+        $expiryDate = optional($contract->end_date)->format('d F Y');
+        $subject = sprintf('Reminder - %s', $contract->title);
 
         return $this->sendEmail(
             recipient: $recipient,
             subject: $subject,
-            headline: 'Contract reminder',
+            headline: 'Contract Expiry Reminder',
             bodyLines: [
-                sprintf('The contract "%s" is due to expire in %d day%s.', $contract->title, $daysUntil, $daysUntil === 1 ? '' : 's'),
-                'Review the agreement and take the required renewal or close-out action.',
+                sprintf(
+                    'Kindly note that the contract "%s" is due to expire on %s.',
+                    $contract->title,
+                    $expiryDate ?: 'the recorded expiry date'
+                ),
+                sprintf(
+                    'This reminder is being issued %d day%s before expiry to allow sufficient time for review, renewal, extension, or close-out action.',
+                    $daysUntil,
+                    $daysUntil === 1 ? '' : 's'
+                ),
+                'Please review the contract and take the necessary action to avoid any interruption, lapse, or compliance risk.',
             ],
             detailRows: [
                 'Contract' => $contract->title,
                 'Client' => $contract->client?->name ?? $contract->party_name,
                 'Supplier' => $contract->supplier?->name ?? $contract->supplier_name,
                 'Status' => $contract->status,
-                'End Date' => optional($contract->end_date)->format('Y-m-d'),
+                'End Date' => $expiryDate,
                 'Days Remaining' => (string) $daysUntil,
             ],
             actionUrl: $this->frontendUrl('/contracts/' . $contract->id),
-            actionLabel: 'Open Contract',
+            actionLabel: 'Please click here to view this contract',
             contractId: $contract->id,
             triggerDay: $daysUntil,
             auditAction: 'Sent Contract Notification',
