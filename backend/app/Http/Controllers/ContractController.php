@@ -18,10 +18,19 @@ class ContractController extends Controller
      */
     public function index()
     {
-        $contracts = Contract::query()
+        $archiveScope = request()->query('archived', 'exclude');
+
+        $query = Contract::query()
             ->with(['department', 'client', 'supplier', 'assignedUser'])
-            ->orderByDesc('created_at')
-            ->get();
+            ->orderByDesc('created_at');
+
+        if ($archiveScope === 'only') {
+            $query->whereNotNull('archived_at');
+        } elseif ($archiveScope !== 'all') {
+            $query->whereNull('archived_at');
+        }
+
+        $contracts = $query->get();
 
         return response()->json($contracts);
     }
@@ -160,6 +169,42 @@ class ContractController extends Controller
             'action' => 'Updated Contract',
             'module' => 'Contracts',
             'details' => sprintf('Updated contract "%s"', $contract->title),
+            'status' => 'Success',
+        ]);
+
+        return response()->json($contract);
+    }
+
+    public function archive(Request $request, Contract $contract)
+    {
+        $contract->update([
+            'archived_at' => now(),
+        ]);
+        $contract->load(['department', 'client', 'supplier', 'assignedUser']);
+
+        AuditLog::record([
+            'user' => $request->user()?->name ?? 'System',
+            'action' => 'Archived Contract',
+            'module' => 'Contracts',
+            'details' => sprintf('Archived contract "%s"', $contract->title),
+            'status' => 'Success',
+        ]);
+
+        return response()->json($contract);
+    }
+
+    public function unarchive(Request $request, Contract $contract)
+    {
+        $contract->update([
+            'archived_at' => null,
+        ]);
+        $contract->load(['department', 'client', 'supplier', 'assignedUser']);
+
+        AuditLog::record([
+            'user' => $request->user()?->name ?? 'System',
+            'action' => 'Unarchived Contract',
+            'module' => 'Contracts',
+            'details' => sprintf('Unarchived contract "%s"', $contract->title),
             'status' => 'Success',
         ]);
 

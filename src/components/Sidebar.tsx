@@ -11,6 +11,8 @@ import {
   LogOut,
   ShieldCheck,
   ClipboardList,
+  Archive,
+  CircleUserRound,
   X
 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
@@ -19,9 +21,11 @@ import { cn } from '../lib/utils';
 const navItems = [
   { icon: LayoutDashboard, label: 'Dashboard', path: '/' },
   { icon: FileText, label: 'Contracts', path: '/contracts' },
+  { icon: Archive, label: 'Archive', path: '/contracts/archive' },
   { icon: ClipboardList, label: 'Tender', path: '/tenders' },
   { icon: Briefcase, label: 'Clients', path: '/clients' },
   { icon: Briefcase, label: 'Suppliers', path: '/suppliers' },
+  { icon: CircleUserRound, label: 'Employee', path: '/employees' },
   { icon: BookUser, label: 'Address Book', path: '/address-book' },
   { icon: Users, label: 'User Management', path: '/users' },
   { icon: Building2, label: 'Departments', path: '/departments' },

@@ -15,11 +15,12 @@ import {
   CheckCircle2,
   RefreshCw,
   UserCheck,
+  Archive,
   X
 } from 'lucide-react';
 import { Client, Contract, Department, Supplier, User } from '../types';
 import { useToast } from '../App';
-import { createContract, fetchContract, updateContract } from '../lib/contracts';
+import { archiveContract, createContract, fetchContract, updateContract } from '../lib/contracts';
 import { fetchClients, updateClient } from '../lib/clients';
 import { fetchSuppliers } from '../lib/suppliers';
 import { fetchDepartments } from '../lib/departments';
@@ -69,6 +70,7 @@ export function NewContract() {
   const { showToast } = useToast();
   const isEditing = Boolean(contractId);
   const [isSaving, setIsSaving] = useState(false);
+  const [isArchiving, setIsArchiving] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [departmentLoadError, setDepartmentLoadError] = useState<string | null>(null);
@@ -294,6 +296,21 @@ export function NewContract() {
 
   const handleFileUpload = () => {
     fileInputRef.current?.click();
+  };
+
+  const handleArchive = async () => {
+    if (!isEditing || !contractId || isArchiving) return;
+
+    setIsArchiving(true);
+    try {
+      await archiveContract(contractId);
+      showToast('Contract archived successfully.', 'success');
+      navigate('/contracts/archive');
+    } catch {
+      showToast('Unable to archive contract right now.', 'error');
+    } finally {
+      setIsArchiving(false);
+    }
   };
 
   const handleFileSelected = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -576,6 +593,17 @@ export function NewContract() {
           </div>
         </div>
         <div className="flex gap-3 w-full sm:w-auto">
+          {isEditing && (
+            <button
+              type="button"
+              onClick={() => void handleArchive()}
+              disabled={isArchiving || isSaving}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-sm font-bold hover:bg-amber-100 transition-all disabled:opacity-50"
+            >
+              {isArchiving ? <RefreshCw size={18} className="animate-spin" /> : <Archive size={18} />}
+              Archive
+            </button>
+          )}
           <button 
             onClick={() => navigate('/contracts')}
             className="flex-1 sm:flex-none px-6 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl text-sm font-bold hover:bg-slate-50 transition-all"
@@ -1232,6 +1260,17 @@ export function NewContract() {
           </section>
 
           <div className="flex gap-4">
+            {isEditing && (
+              <button 
+                type="button"
+                onClick={() => void handleArchive()}
+                disabled={isArchiving || isSaving}
+                className="flex-1 flex items-center justify-center gap-2 px-6 py-4 bg-amber-50 border border-amber-200 text-amber-800 rounded-2xl text-base font-bold hover:bg-amber-100 transition-all disabled:opacity-50"
+              >
+                {isArchiving ? <RefreshCw size={20} className="animate-spin" /> : <Archive size={20} />}
+                Archive
+              </button>
+            )}
             <button 
               type="button"
               onClick={() => navigate('/contracts')}

@@ -4,6 +4,7 @@ use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\ContractController;
 use App\Http\Controllers\DepartmentController;
+use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\NotificationLogController;
 use App\Http\Controllers\NotificationSettingController;
 use App\Http\Controllers\SystemSettingController;
@@ -26,6 +27,8 @@ Route::get('/contracts/{contract}', [ContractController::class, 'show']);
 Route::get('/contracts/{contract}/document', [ContractController::class, 'document']);
 Route::patch('/contracts/{contract}', [ContractController::class, 'update']);
 Route::post('/contracts/{contract}/approve', [ContractController::class, 'approve']);
+Route::post('/contracts/{contract}/archive', [ContractController::class, 'archive']);
+Route::post('/contracts/{contract}/unarchive', [ContractController::class, 'unarchive']);
 Route::delete('/contracts/{contract}', [ContractController::class, 'destroy']);
 
 Route::get('/tenders', [TenderController::class, 'index']);
@@ -47,6 +50,11 @@ Route::delete('/suppliers/{supplier}', [SupplierController::class, 'destroy']);
 Route::get('/departments', [DepartmentController::class, 'index']);
 Route::post('/departments', [DepartmentController::class, 'store']);
 Route::patch('/departments/{department}', [DepartmentController::class, 'update']);
+
+Route::get('/employees', [EmployeeController::class, 'index']);
+Route::post('/employees', [EmployeeController::class, 'store']);
+Route::patch('/employees/{employee}', [EmployeeController::class, 'update']);
+Route::delete('/employees/{employee}', [EmployeeController::class, 'destroy']);
 
 Route::get('/users', [UserController::class, 'index']);
 Route::post('/users', [UserController::class, 'store']);

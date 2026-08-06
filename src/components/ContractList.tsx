@@ -23,7 +23,16 @@ import {
 } from 'lucide-react';
 import { addDays, isValid, parseISO } from 'date-fns';
 import { Contract } from '../types';
-import { approveContract, createContract, deleteContract, fetchContracts, parseContractsWorkbook, updateContract } from '../lib/contracts';
+import {
+  approveContract,
+  archiveContract,
+  createContract,
+  deleteContract,
+  fetchContracts,
+  parseContractsWorkbook,
+  unarchiveContract,
+  updateContract,
+} from '../lib/contracts';
 import { fetchDepartments } from '../lib/departments';
 import { fetchNotificationSettings } from '../lib/notifications';
 import { cn, formatCurrency } from '../lib/utils';
@@ -50,7 +59,11 @@ const getNotificationContacts = (values?: string[], fallback?: string) => {
 const getContractImportKey = (title?: string, partyName?: string) =>
   `${title?.trim().toLowerCase() ?? ''}::${partyName?.trim().toLowerCase() ?? ''}`;
 
-export function ContractList() {
+type ContractListProps = {
+  archivedMode?: boolean;
+};
+
+export function ContractList({ archivedMode = false }: ContractListProps) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { showToast } = useToast();
@@ -76,7 +89,7 @@ export function ContractList() {
   const loadContracts = useCallback(async () => {
     setIsLoading(true);
     try {
-      const data = await fetchContracts();
+      const data = await fetchContracts({ archived: archivedMode ? 'only' : 'exclude' });
       setContracts(data);
       setLoadError(null);
     } catch {
@@ -84,7 +97,7 @@ export function ContractList() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [archivedMode]);
 
   useEffect(() => {
     void loadContracts();
@@ -122,14 +135,19 @@ export function ContractList() {
 
   const dashboardStatusLabel = dashboardStatus ? `${dashboardStatus} Contracts` : null;
 
+  const contractsForCurrentView = useMemo(
+    () => contracts.filter((contract) => (archivedMode ? Boolean(contract.archivedAt) : !contract.archivedAt)),
+    [archivedMode, contracts]
+  );
+
   const departmentOptions = useMemo(
-    () => Array.from(new Set(contracts.map((contract) => contract.departmentName).filter(Boolean))).sort(),
-    [contracts]
+    () => Array.from(new Set(contractsForCurrentView.map((contract) => contract.departmentName).filter(Boolean))).sort(),
+    [contractsForCurrentView]
   );
 
   const categoryOptions = useMemo(
-    () => Array.from(new Set(contracts.map((contract) => contract.category).filter(Boolean))).sort(),
-    [contracts]
+    () => Array.from(new Set(contractsForCurrentView.map((contract) => contract.category).filter(Boolean))).sort(),
+    [contractsForCurrentView]
   );
 
   const filteredContracts = useMemo(() => {
@@ -138,7 +156,7 @@ export function ContractList() {
     const today = new Date();
     const expiringWindow = addDays(today, 30);
 
-    return contracts.filter((contract) => {
+    return contractsForCurrentView.filter((contract) => {
       const formattedValue = formatCurrency(contract.value).toLowerCase();
       const formattedValueCompact = formattedValue.replace(/[^a-z0-9]/g, '');
       const formattedDuration = formatContractDateRange(contract.startDate, contract.endDate).toLowerCase();
@@ -210,11 +228,11 @@ export function ContractList() {
           return true;
       }
     });
-  }, [categoryFilter, contracts, dashboardFilter, departmentFilter, durationFilter, searchQuery, statusFilter]);
+  }, [categoryFilter, contractsForCurrentView, dashboardFilter, departmentFilter, durationFilter, searchQuery, statusFilter]);
 
   useEffect(() => {
-    setSelectedContractIds((prev) => prev.filter((id) => contracts.some((contract) => contract.id === id)));
-  }, [contracts]);
+    setSelectedContractIds((prev) => prev.filter((id) => contractsForCurrentView.some((contract) => contract.id === id)));
+  }, [contractsForCurrentView]);
 
   const allVisibleSelected =
     filteredContracts.length > 0 && filteredContracts.every((contract) => selectedContractIds.includes(contract.id));
@@ -525,7 +543,7 @@ export function ContractList() {
       return;
     }
 
-    const selectedContracts = contracts.filter((contract) => selectedContractIds.includes(contract.id));
+    const selectedContracts = contractsForCurrentView.filter((contract) => selectedContractIds.includes(contract.id));
 
     try {
       if (bulkAction === 'approve') {
@@ -565,6 +583,44 @@ export function ContractList() {
         setContracts((prev) => prev.map((contract) => updatedMap.get(contract.id) ?? contract));
         showToast(
           `${updatedContracts.length} contract${updatedContracts.length === 1 ? '' : 's'} moved to Pending Approval${skipped > 0 ? `, ${skipped} skipped` : ''}.`,
+          'success'
+        );
+      } else if (bulkAction === 'archive') {
+        const activeContracts = selectedContracts.filter((contract) => !contract.archivedAt);
+
+        if (activeContracts.length === 0) {
+          showToast('The selected contracts are already archived.', 'error');
+          return;
+        }
+
+        const updatedContracts = await Promise.all(activeContracts.map((contract) => archiveContract(contract.id)));
+        const archivedIdSet = new Set(updatedContracts.map((contract) => contract.id));
+        setContracts((prev) =>
+          archivedMode
+            ? prev.map((contract) => updatedContracts.find((updated) => updated.id === contract.id) ?? contract)
+            : prev.filter((contract) => !archivedIdSet.has(contract.id))
+        );
+        showToast(
+          `${updatedContracts.length} contract${updatedContracts.length === 1 ? '' : 's'} archived.`,
+          'success'
+        );
+      } else if (bulkAction === 'unarchive') {
+        const archivedContracts = selectedContracts.filter((contract) => Boolean(contract.archivedAt));
+
+        if (archivedContracts.length === 0) {
+          showToast('The selected contracts are not archived.', 'error');
+          return;
+        }
+
+        const updatedContracts = await Promise.all(archivedContracts.map((contract) => unarchiveContract(contract.id)));
+        const restoredIdSet = new Set(updatedContracts.map((contract) => contract.id));
+        setContracts((prev) =>
+          archivedMode
+            ? prev.filter((contract) => !restoredIdSet.has(contract.id))
+            : prev.map((contract) => updatedContracts.find((updated) => updated.id === contract.id) ?? contract)
+        );
+        showToast(
+          `${updatedContracts.length} contract${updatedContracts.length === 1 ? '' : 's'} restored from archive.`,
           'success'
         );
       } else if (bulkAction === 'delete') {
@@ -629,8 +685,10 @@ export function ContractList() {
       ? loadError
       : filteredContracts.length === 0
         ? searchQuery || statusFilter || departmentFilter || categoryFilter || durationFilter || dashboardFilterLabel || dashboardStatusLabel
-          ? 'No contracts match your current search or filters.'
-          : 'No contracts yet. Create one to get started.'
+          ? `No ${archivedMode ? 'archived ' : ''}contracts match your current search or filters.`
+          : archivedMode
+            ? 'No archived contracts yet.'
+            : 'No contracts yet. Create one to get started.'
         : null;
 
   const hasActiveFilters = Boolean(
@@ -641,9 +699,11 @@ export function ContractList() {
     <div className="p-4 sm:p-8 space-y-6 animate-in slide-in-from-bottom-4 duration-500">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">Contracts Repository</h2>
+          <h2 className="text-2xl font-bold text-slate-900">{archivedMode ? 'Contract Archive' : 'Contracts Repository'}</h2>
           <p className="text-slate-500 text-sm">
-            {dashboardStatusLabel
+            {archivedMode
+              ? 'Review archived contracts and restore records when they need to return to active tracking.'
+              : dashboardStatusLabel
               ? `Showing ${dashboardStatusLabel.toLowerCase()} from the dashboard status distribution.`
               : dashboardFilterLabel
               ? `Showing ${dashboardFilterLabel.toLowerCase()} from the dashboard summary.`
@@ -658,13 +718,15 @@ export function ContractList() {
             className="hidden"
             onChange={handleImportFile}
           />
-          <button 
-            onClick={() => navigate('/contracts/new')}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 rounded-lg text-sm font-semibold text-white hover:bg-blue-700 transition-all shadow-lg shadow-blue-600/20"
-          >
-            <Plus size={16} />
-            New Contract
-          </button>
+          {!archivedMode && (
+            <button 
+              onClick={() => navigate('/contracts/new')}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 rounded-lg text-sm font-semibold text-white hover:bg-blue-700 transition-all shadow-lg shadow-blue-600/20"
+            >
+              <Plus size={16} />
+              New Contract
+            </button>
+          )}
           <button
             onClick={handleImportClick}
             disabled={isImporting || isExporting}
@@ -704,9 +766,19 @@ export function ContractList() {
                 className="px-4 py-2.5 bg-white border border-blue-100 rounded-xl text-sm text-slate-700 focus:ring-2 focus:ring-blue-600/20 outline-none"
               >
                 <option value="">Apply action</option>
-                <option value="pending-approval">Move to Pending Approval</option>
-                {userCanAuthorise && <option value="approve">Approve selected</option>}
-                <option value="delete">Delete selected</option>
+                {archivedMode ? (
+                  <>
+                    <option value="unarchive">Restore selected</option>
+                    <option value="delete">Delete selected</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="archive">Archive selected</option>
+                    <option value="pending-approval">Move to Pending Approval</option>
+                    {userCanAuthorise && <option value="approve">Approve selected</option>}
+                    <option value="delete">Delete selected</option>
+                  </>
+                )}
               </select>
               <button
                 type="button"
@@ -789,7 +861,9 @@ export function ContractList() {
             </div>
             <div className="mt-4 flex items-center justify-between gap-3">
               <p className="text-xs text-slate-500">
-                Filter by workflow status, department, category, and duration shape.
+                {archivedMode
+                  ? 'Filter archived contracts by workflow status, department, category, and duration shape.'
+                  : 'Filter by workflow status, department, category, and duration shape.'}
               </p>
               <button
                 type="button"
@@ -846,7 +920,7 @@ export function ContractList() {
             </button>
           </div>
         )}
-        {dashboardFilter === 'expired' && (
+        {!archivedMode && dashboardFilter === 'expired' && (
           <div className="px-4 sm:px-6 py-4 border-b border-slate-100 bg-amber-50/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-amber-900">Archive cleanup recommended</p>
@@ -868,7 +942,7 @@ export function ContractList() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
             <input 
               type="text" 
-              placeholder="Search contracts, parties..."
+              placeholder={archivedMode ? 'Search archived contracts, clients, or suppliers...' : 'Search contracts, parties...'}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onBlur={() => {
@@ -936,6 +1010,7 @@ export function ContractList() {
                         type="checkbox"
                         checked={selectedContractIds.includes(contract.id)}
                         onChange={() => toggleContractSelection(contract.id)}
+                        onClick={(event) => event.stopPropagation()}
                         className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                         aria-label={`Select ${contract.title}`}
                       />
@@ -1047,7 +1122,7 @@ export function ContractList() {
         </div>
         <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/30 flex items-center justify-between">
           <p className="text-xs text-slate-500 font-medium">
-            Showing {filteredContracts.length} of {contracts.length} contracts
+            Showing {filteredContracts.length} of {contractsForCurrentView.length} {archivedMode ? 'archived ' : ''}contracts
             {hasActiveFilters ? ' with filters applied' : ''}
           </p>
           <div className="flex gap-2">
@@ -1078,18 +1153,55 @@ export function ContractList() {
                 <button onClick={() => openContract(activeContract.id)} className="w-full flex items-center gap-3 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50 transition-colors text-left">
                   <Eye size={16} /> View Details
                 </button>
-                <button onClick={() => {
-                  navigate(`/contracts/${activeContract.id}/edit`);
-                  closeMenu();
-                }} className="w-full flex items-center gap-3 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50 transition-colors text-left">
-                  <Edit2 size={16} /> Edit Contract
-                </button>
+                {!archivedMode && (
+                  <button onClick={() => {
+                    navigate(`/contracts/${activeContract.id}/edit`);
+                    closeMenu();
+                  }} className="w-full flex items-center gap-3 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50 transition-colors text-left">
+                    <Edit2 size={16} /> Edit Contract
+                  </button>
+                )}
                 {userCanAuthorise && activeContract.status === 'Pending Approval' && (
                   <button
                     onClick={() => handleApprove(activeContract)}
                     className="w-full flex items-center gap-3 px-4 py-2 text-sm text-emerald-700 hover:bg-emerald-50 transition-colors text-left"
                   >
                     <CheckCircle2 size={16} /> Approve Contract
+                  </button>
+                )}
+                {archivedMode ? (
+                  <button
+                    onClick={async () => {
+                      try {
+                        await unarchiveContract(activeContract.id);
+                        setContracts((prev) => prev.filter((contract) => contract.id !== activeContract.id));
+                        showToast(`Contract ${activeContract.title} restored from archive.`, 'success');
+                      } catch {
+                        showToast('Unable to restore contract right now.', 'error');
+                      } finally {
+                        closeMenu();
+                      }
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2 text-sm text-blue-700 hover:bg-blue-50 transition-colors text-left"
+                  >
+                    <Archive size={16} /> Restore Contract
+                  </button>
+                ) : (
+                  <button
+                    onClick={async () => {
+                      try {
+                        await archiveContract(activeContract.id);
+                        setContracts((prev) => prev.filter((contract) => contract.id !== activeContract.id));
+                        showToast(`Contract ${activeContract.title} archived successfully.`, 'success');
+                      } catch {
+                        showToast('Unable to archive contract right now.', 'error');
+                      } finally {
+                        closeMenu();
+                      }
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2 text-sm text-amber-700 hover:bg-amber-50 transition-colors text-left"
+                  >
+                    <Archive size={16} /> Archive Contract
                   </button>
                 )}
                 <div className="h-px bg-slate-100 my-1" />

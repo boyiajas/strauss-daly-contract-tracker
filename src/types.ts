@@ -66,6 +66,7 @@ export interface Contract {
   documents?: ContractDocument[];
   fileName?: string;
   filePath?: string;
+  archivedAt?: string;
 }
 
 export interface Tender {
@@ -80,6 +81,16 @@ export interface Tender {
   notificationPhones?: string[];
   notificationDays?: number[];
   documents?: ContractDocument[];
+  lastModified: string;
+}
+
+export interface Employee {
+  id: string;
+  firstName: string;
+  surname: string;
+  startDate: string;
+  endDate: string;
+  notificationDays: number[];
   lastModified: string;
 }
 

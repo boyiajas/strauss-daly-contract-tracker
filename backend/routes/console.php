@@ -2,6 +2,7 @@
 
 use App\Models\AuditLog;
 use App\Models\Contract;
+use App\Models\Employee;
 use App\Models\NotificationLog;
 use App\Models\NotificationSetting;
 use App\Models\Tender;
@@ -33,9 +34,10 @@ Artisan::command('contracts:send-notifications', function () {
 
     $contracts = Contract::query()
         ->with('assignedUser')
+        ->whereNull('archived_at')
         ->whereNotNull('end_date')
         ->whereDate('end_date', '>=', $today)
-        ->whereNotIn('status', ['Expired', 'Terminated'])
+        ->whereNotIn('status', ['Pending Approval', 'Expired', 'Terminated'])
         ->get();
 
     $sentCount = 0;
@@ -276,3 +278,108 @@ Artisan::command('tenders:send-notifications', function () {
 })->purpose('Send tender important date notifications');
 
 Schedule::command('tenders:send-notifications')->dailyAt('08:15');
+
+Artisan::command('employees:send-notifications', function () {
+    $notificationEmailService = app(NotificationEmailService::class);
+    $today = Carbon::today();
+    $settings = NotificationSetting::query()->with('recipients')->first();
+    $channels = [
+        'Email' => $settings?->channel_email ?? true,
+        'SMS' => $settings?->channel_sms ?? true,
+        'WhatsApp' => $settings?->channel_whatsapp ?? true,
+    ];
+    $recipientsByChannel = collect($settings?->recipients ?? [])
+        ->where('is_active', true)
+        ->groupBy('channel')
+        ->map(fn ($group) => $group->pluck('recipient')->filter()->values()->all())
+        ->all();
+
+    $employees = Employee::query()
+        ->whereDate('end_date', '>=', $today)
+        ->get();
+
+    $sentCount = 0;
+    $failedEmailCount = 0;
+
+    foreach ($employees as $employee) {
+        $endDate = Carbon::parse($employee->end_date)->startOfDay();
+        $daysUntil = $today->diffInDays($endDate, false);
+
+        if ($daysUntil < 0) {
+            continue;
+        }
+
+        $notificationDays = $employee->notification_days ?: [90, 60, 30, 7];
+        if (!in_array($daysUntil, $notificationDays, true)) {
+            continue;
+        }
+
+        $fullName = trim(sprintf('%s %s', $employee->first_name, $employee->surname));
+        $subject = sprintf('Employee contract ending in %d days: %s', $daysUntil, $fullName);
+
+        foreach ($channels as $type => $enabled) {
+            if (!$enabled) {
+                continue;
+            }
+
+            $channelRecipients = $recipientsByChannel[$type] ?? [];
+            if ($type === 'Email' && $settings?->primary_email) {
+                $channelRecipients[] = $settings->primary_email;
+            }
+            if (in_array($type, ['SMS', 'WhatsApp'], true) && $settings?->primary_phone) {
+                $channelRecipients[] = $settings->primary_phone;
+            }
+
+            $channelRecipients = array_values(array_unique(array_filter($channelRecipients)));
+            if (count($channelRecipients) === 0) {
+                continue;
+            }
+
+            foreach ($channelRecipients as $recipient) {
+                $exists = NotificationLog::query()
+                    ->where('trigger_day', $daysUntil)
+                    ->where('type', $type)
+                    ->where('recipient', $recipient)
+                    ->where('subject', $subject)
+                    ->where('status', 'Sent')
+                    ->exists();
+
+                if ($exists) {
+                    continue;
+                }
+
+                if ($type === 'Email') {
+                    $sent = $notificationEmailService->sendEmployeeReminder($employee, $recipient, $daysUntil);
+                    if ($sent) {
+                        $sentCount++;
+                    } else {
+                        $failedEmailCount++;
+                    }
+                    continue;
+                }
+
+                NotificationLog::create([
+                    'recipient' => $recipient,
+                    'type' => $type,
+                    'status' => 'Sent',
+                    'subject' => $subject,
+                    'trigger_day' => $daysUntil,
+                ]);
+
+                AuditLog::record([
+                    'user' => 'System',
+                    'action' => 'Sent Employee Notification',
+                    'module' => 'System',
+                    'details' => sprintf('%s notification sent for employee contract "%s" to %s (%d days)', $type, $fullName, $recipient, $daysUntil),
+                    'status' => 'Success',
+                ]);
+
+                $sentCount++;
+            }
+        }
+    }
+
+    $this->info("Employee notifications recorded: {$sentCount}. Email failures: {$failedEmailCount}");
+})->purpose('Send employee contract end date notifications');
+
+Schedule::command('employees:send-notifications')->dailyAt('08:30');

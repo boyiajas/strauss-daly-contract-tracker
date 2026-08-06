@@ -33,6 +33,7 @@ class Contract extends Model
         'documents',
         'file_name',
         'file_path',
+        'archived_at',
     ];
 
     protected $casts = [
@@ -45,6 +46,7 @@ class Contract extends Model
         'notification_phones' => 'array',
         'notification_days' => 'array',
         'documents' => 'array',
+        'archived_at' => 'datetime',
     ];
 
     public function department()

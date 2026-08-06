@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Mail\SystemAlertMail;
 use App\Models\AuditLog;
 use App\Models\Contract;
+use App\Models\Employee;
 use App\Models\NotificationLog;
 use App\Models\Tender;
 use Illuminate\Support\Facades\Mail;
@@ -65,6 +66,35 @@ class NotificationEmailService
             triggerDay: $daysUntil,
             auditAction: 'Sent Tender Notification',
             auditDetails: sprintf('Email notification sent for tender "%s" to %s (%d days)', $tender->name, $recipient, $daysUntil),
+        );
+    }
+
+    public function sendEmployeeReminder(Employee $employee, string $recipient, int $daysUntil): bool
+    {
+        $fullName = trim(sprintf('%s %s', $employee->first_name, $employee->surname));
+        $subject = sprintf('Employee contract ending in %d days: %s', $daysUntil, $fullName);
+
+        return $this->sendEmail(
+            recipient: $recipient,
+            subject: $subject,
+            headline: 'Employee contract reminder',
+            bodyLines: [
+                sprintf('The employee contract for "%s" is due to end in %d day%s.', $fullName, $daysUntil, $daysUntil === 1 ? '' : 's'),
+                'Review the employment record and take the required renewal or close-out action.',
+            ],
+            detailRows: [
+                'First Name' => $employee->first_name,
+                'Surname' => $employee->surname,
+                'Start Date' => optional($employee->start_date)->format('Y-m-d'),
+                'End Date' => optional($employee->end_date)->format('Y-m-d'),
+                'Days Remaining' => (string) $daysUntil,
+            ],
+            actionUrl: $this->frontendUrl('/employees'),
+            actionLabel: 'Open Employees',
+            contractId: null,
+            triggerDay: $daysUntil,
+            auditAction: 'Sent Employee Notification',
+            auditDetails: sprintf('Email notification sent for employee contract "%s" to %s (%d days)', $fullName, $recipient, $daysUntil),
         );
     }
 

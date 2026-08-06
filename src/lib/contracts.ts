@@ -63,6 +63,7 @@ type ContractApi = {
   }> | null;
   file_name?: string | null;
   file_path?: string | null;
+  archived_at?: string | null;
   created_at?: string;
   updated_at?: string;
 };
@@ -178,6 +179,7 @@ export const mapContractFromApi = (contract: ContractApi): Contract => {
     documents,
     fileName: contract.file_name ?? undefined,
     filePath: contract.file_path ?? undefined,
+    archivedAt: contract.archived_at ?? undefined,
   };
 };
 
@@ -444,8 +446,13 @@ export const parseContractsWorkbook = async (
   return { rows, errors };
 };
 
-export const fetchContracts = async () => {
-  const response = await fetch('/api/contracts', {
+export const fetchContracts = async (options?: { archived?: 'exclude' | 'only' | 'all' }) => {
+  const params = new URLSearchParams();
+  if (options?.archived) {
+    params.set('archived', options.archived);
+  }
+
+  const response = await fetch(`/api/contracts${params.toString() ? `?${params.toString()}` : ''}`, {
     headers: { Accept: 'application/json' },
   });
 
@@ -528,6 +535,34 @@ export const approveContract = async (id: string) => {
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
     throw new Error(payload?.message || 'Unable to approve contract.');
+  }
+
+  const data = (await response.json()) as ContractApi;
+  return mapContractFromApi(data);
+};
+
+export const archiveContract = async (id: string) => {
+  const response = await fetch(`/api/contracts/${id}/archive`, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+  });
+
+  if (!response.ok) {
+    throw new Error('Unable to archive contract.');
+  }
+
+  const data = (await response.json()) as ContractApi;
+  return mapContractFromApi(data);
+};
+
+export const unarchiveContract = async (id: string) => {
+  const response = await fetch(`/api/contracts/${id}/unarchive`, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+  });
+
+  if (!response.ok) {
+    throw new Error('Unable to unarchive contract.');
   }
 
   const data = (await response.json()) as ContractApi;
