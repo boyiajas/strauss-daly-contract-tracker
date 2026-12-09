@@ -314,7 +314,7 @@ This section documents what is currently missing or weak in the present implemen
 The login flow currently:
 
 - uses hardcoded sample users in the frontend
-- uses a shared demonstration password `password123`
+- uses a shared demonstration password (redacted)
 - stores login state in `localStorage`
 - does not validate credentials against the Laravel backend
 

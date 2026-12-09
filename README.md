@@ -20,15 +20,11 @@ The application currently includes a polished internal admin UI for contract tra
 
 ### Authentication Behavior
 
-The current frontend login is mock-authenticated in the UI and stored in `localStorage`. It does not yet validate against Laravel auth endpoints.
+The login page authenticates users against the Laravel backend (`POST /api/login`) using the hashed credentials stored in the `users` table and persists the active session user in `localStorage`.
 
-Sample login credentials exposed by the frontend are:
+No hardcoded or sample login credentials are exposed in the login UI or frontend bundles. Use valid account credentials stored in the database to sign in.
 
-- `admin@straussdaly.co.za` / `password123`
-- `manager@straussdaly.co.za` / `password123`
-- `viewer@straussdaly.co.za` / `password123`
-
-The registration screen is also currently mock-only and redirects back to login after a simulated success flow.
+The registration screen is currently mock-only and redirects back to login after a simulated success flow.
 
 ### Backend API
 
@@ -169,8 +165,8 @@ Laravel will serve the built SPA through the catch-all route in `backend/routes/
 ## Notes About Current Data Behavior
 
 - The frontend reads and writes contracts, users, notification settings, logs, audit logs, and system settings through the Laravel API.
-- The login screen is currently mock-only and does not use the backend `users` table for sign-in.
-- The default Laravel seeder currently creates only `test@example.com`.
+- The login screen validates credentials against the backend `users` table via `POST /api/login`.
+- `UserSeeder` reads `SEED_DEFAULT_PASSWORD` from the environment (or generates a random password if unset) and uses `firstOrCreate` so existing database accounts are preserved.
 - The frontend contract file upload UI is present, but the upload action is currently a placeholder toast rather than a persisted upload flow.
 
 ## Troubleshooting

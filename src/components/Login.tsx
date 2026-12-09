@@ -1,18 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { ShieldCheck, Mail, Lock, ArrowRight, AlertCircle } from 'lucide-react';
-import { cn } from '../lib/utils';
+import { loginWithCredentials } from '../lib/auth';
+import { User } from '../types';
 
 interface LoginProps {
-  onLogin: (user: any) => void;
+  onLogin: (user: User) => void;
 }
-
-const SAMPLE_USERS = [
-  { email: 'admin@straussdaly.co.za', password: 'password123', name: 'John Admin', role: 'Admin' },
-  { email: 'authoriser@straussdaly.co.za', password: 'password123', name: 'Paula Authoriser', role: 'Authoriser' },
-  { email: 'manager@straussdaly.co.za', password: 'password123', name: 'Sarah Manager', role: 'Manager' },
-  { email: 'viewer@straussdaly.co.za', password: 'password123', name: 'Mike Viewer', role: 'Viewer' },
-];
 
 export function Login({ onLogin }: LoginProps) {
   const navigate = useNavigate();
@@ -21,22 +15,20 @@ export function Login({ onLogin }: LoginProps) {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setIsLoading(true);
 
-    // Mock authentication
-    setTimeout(() => {
-      const user = SAMPLE_USERS.find(u => u.email === email && u.password === password);
-      if (user) {
-        onLogin(user);
-        navigate('/');
-      } else {
-        setError('Invalid email or password. Please try the sample credentials.');
-        setIsLoading(false);
-      }
-    }, 800);
+    try {
+      const user = await loginWithCredentials(email, password);
+      onLogin(user);
+      navigate('/');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to sign in right now. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -61,9 +53,10 @@ export function Login({ onLogin }: LoginProps) {
               <label className="text-xs font-bold text-slate-700 uppercase tracking-wider ml-1">Email Address</label>
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-                <input 
-                  type="email" 
+                <input
+                  type="email"
                   required
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@straussdaly.co.za"
@@ -79,9 +72,10 @@ export function Login({ onLogin }: LoginProps) {
               </div>
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-                <input 
-                  type="password" 
+                <input
+                  type="password"
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
@@ -97,7 +91,7 @@ export function Login({ onLogin }: LoginProps) {
               </div>
             )}
 
-            <button 
+            <button
               type="submit"
               disabled={isLoading}
               className="w-full flex items-center justify-center gap-2 py-3.5 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 transition-all shadow-lg shadow-blue-600/20 disabled:opacity-70 disabled:cursor-not-allowed group"
@@ -118,25 +112,6 @@ export function Login({ onLogin }: LoginProps) {
               Don't have an account?{' '}
               <Link to="/register" className="font-bold text-blue-600 hover:underline">Create Account</Link>
             </p>
-          </div>
-        </div>
-
-        {/* Sample Credentials Helper */}
-        <div className="bg-blue-50/50 border border-blue-100 p-4 rounded-2xl space-y-3 animate-in fade-in duration-1000 delay-300">
-          <p className="text-xs font-bold text-blue-700 uppercase tracking-wider text-center">Sample Credentials (Password: password123)</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-            {SAMPLE_USERS.map(u => (
-              <button 
-                key={u.role}
-                onClick={() => {
-                  setEmail(u.email);
-                  setPassword(u.password);
-                }}
-                className="px-3 py-2 bg-white border border-blue-100 rounded-lg text-[10px] font-bold text-blue-600 hover:bg-blue-50 transition-colors text-center"
-              >
-                {u.role} Login
-              </button>
-            ))}
           </div>
         </div>
       </div>

@@ -85,12 +85,10 @@ Current frontend routes:
 
 ## 5. Auth Reality
 
-The app has no real backend auth flow yet.
-
-- Login is mock-only in the frontend.
-- Register is mock-only in the frontend.
-- The UI stores a fake authenticated user in `localStorage`.
-- Do not assume Laravel auth middleware is enforcing access.
+- Login validates email and password against the Laravel `users` table via `POST /api/login` (with throttling and active-status checks); no hardcoded sample credentials are exposed in the frontend.
+- Register is still mock-only in the frontend.
+- The UI stores the authenticated user payload in `localStorage`.
+- Do not assume Laravel auth middleware is enforcing access on all business routes yet.
 
 Impact:
 
