@@ -18,7 +18,6 @@ import { ContractDetail } from './components/ContractDetail';
 import { NewUser } from './components/NewUser';
 import { ProfileInfo } from './components/ProfileInfo';
 import { Login } from './components/Login';
-import { Register } from './components/Register';
 import { CheckCircle2, AlertCircle, X } from 'lucide-react';
 import { cn } from './lib/utils';
 
@@ -82,7 +81,6 @@ export default function App() {
   const authContent = !user ? (
     <Routes>
       <Route path="/login" element={<Login onLogin={handleLogin} />} />
-      <Route path="/register" element={<Register />} />
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>
   ) : (

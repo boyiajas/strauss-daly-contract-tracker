@@ -16,7 +16,7 @@ The application currently includes a polished internal admin UI for contract tra
 - Settings screen for company information, categories, language, currency, and security toggles.
 - Notification center for channel toggles, recipient management, test alerts, and notification history.
 - Audit log screen backed by backend audit entries.
-- Login and registration screens.
+- Login screen (self-registration disabled).
 
 ### Authentication Behavior
 
@@ -24,7 +24,7 @@ The login page authenticates users against the Laravel backend (`POST /api/login
 
 No hardcoded or sample login credentials are exposed in the login UI or frontend bundles. Use valid account credentials stored in the database to sign in.
 
-The registration screen is currently mock-only and redirects back to login after a simulated success flow.
+Public self-registration (`/register`) is currently disabled and redirects to `/login`.
 
 ### Backend API
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { ShieldCheck, Mail, Lock, ArrowRight, AlertCircle } from 'lucide-react';
 import { loginWithCredentials } from '../lib/auth';
 import { User } from '../types';
@@ -106,13 +106,6 @@ export function Login({ onLogin }: LoginProps) {
               )}
             </button>
           </form>
-
-          <div className="pt-4 text-center">
-            <p className="text-sm text-slate-500">
-              Don't have an account?{' '}
-              <Link to="/register" className="font-bold text-blue-600 hover:underline">Create Account</Link>
-            </p>
-          </div>
         </div>
       </div>
     </div>

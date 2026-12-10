@@ -63,7 +63,7 @@ Behavior:
 
 - Provides the main router and toast context.
 - Uses `localStorage` key `strauss_daly_user` for mock auth persistence.
-- Shows login/register routes when no local user is present.
+- Shows the login route when no local user is present (`/register` is disabled and redirects to `/login`).
 - Shows the app shell with sidebar + header when logged in.
 
 Current frontend routes:
@@ -80,13 +80,12 @@ Current frontend routes:
 - `/settings` -> `Settings`
 - `/notifications` -> `Notifications`
 - `/audit-log` -> `AuditLog`
-- `/login` -> `Login`
-- `/register` -> `Register`
+- `/login` -> `Login` (`Register` route is currently disabled)
 
 ## 5. Auth Reality
 
 - Login validates email and password against the Laravel `users` table via `POST /api/login` (with throttling and active-status checks); no hardcoded sample credentials are exposed in the frontend.
-- Register is still mock-only in the frontend.
+- Public self-registration (`/register`) is currently disabled and redirects to `/login`.
 - The UI stores the authenticated user payload in `localStorage`.
 - Do not assume Laravel auth middleware is enforcing access on all business routes yet.
 
